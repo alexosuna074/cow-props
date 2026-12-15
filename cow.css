@@ -102,3 +102,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-v
 .lean.strong{background:var(--amber);color:#1a1204}
 .lean.lean2{background:#22345A;color:var(--amber2);border:1px solid #E8A33D66}
 .lean.pass{background:#16233D;color:var(--dim);border:1px solid var(--line)}
+
+/* Alerts feed + UCL */
+.alertbar{border-color:var(--amber)!important;background:linear-gradient(180deg,#2a1f08,#0E1626)!important;color:var(--text)!important}

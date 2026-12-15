@@ -31,7 +31,7 @@ sandbox.window = sandbox; sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 for (const f of ['data.js', 'cow-engine.js', 'record.js', 'charts.js', 'cards.js', 'custom.js',
   'mybook.js', 'clv.js', 'tracker.js', 'corr.js', 'steam.js', 'sim.js', 'bank.js', 'parlay.js',
-  'mobile.js', 'gamelines.js', 'app.js'])
+  'mobile.js', 'gamelines.js', 'ucl-data.js', 'alerts.js', 'ucl.js', 'app.js'])
   vm.runInContext(fs.readFileSync(f, 'utf8'), sandbox, {filename: f});
 
 let errors = 0;

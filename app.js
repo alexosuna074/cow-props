@@ -61,19 +61,20 @@ function renderSlip() {
 
 /* ---------------------------------------------------------------- chrome */
 /* Six simple tabs; the rest sit one tap away in a small row under the tab they belong to. */
-const GROUPS = [['top', 'Picks', [['top', 'Picks']]], ['build', 'Parlay', [['build', 'Parlay']]], ['ask', 'Ask Cow', [['ask', 'Ask Cow']]],
+const GROUPS = [['top', 'Picks', [['top', 'Picks'], ['alerts', 'Alerts']]], ['build', 'Parlay', [['build', 'Parlay']]], ['ask', 'Ask Cow', [['ask', 'Ask Cow']]],
   ['pg', 'Players', [['pg', 'Search a player'], ['browse', 'Full board']]], ['games', 'Games', [['games', 'Lines'], ['def', 'Defense'], ['match', 'Matchups'], ['inj', 'Injuries'], ['steam', 'Line moves'], ['sim', 'Simulator']]], ['rec', 'Record', [['rec', 'Record'], ['tracker', 'Tracker'], ['bank', 'Bankroll'], ['clv', 'Closing lines'], ['grades', "Yesterday's grades"]]]];
 const subNav = () => { const g = GROUPS.find(x => x[2].some(k => k[0] === S.view)); return g && g[2].length > 1 ? `<div class="subnav">${g[2].map(([k, n]) => `<button class="${S.view === k ? 'on' : ''}" data-view="${k}">${n}</button>`).join('')}</div>` : ''; };
 function renderChrome() {
-  $('#lgseg').innerHTML = (D.meta.leagues || []).map(l => `<button class="${l === S.lg ? 'on' : ''}" data-lg="${esc(l)}">${l.toUpperCase()}</button>`).join('');
+  $('#lgseg').innerHTML = [...(D.meta.leagues || []), ...(window.UCL_DATA ? ['ucl'] : [])].map(l => `<button class="${l === S.lg ? 'on' : ''}" data-lg="${esc(l)}">${l.toUpperCase()}</button>`).join('');
   $('#nav').innerHTML = GROUPS.map(([first, n, keys]) => `<button class="${keys.some(k => k[0] === S.view) ? 'on' : ''}" data-view="${keys.some(k => k[0] === S.view) ? S.view : first}">${n}</button>`).join('');
   const m = D.meta;
   const st = m[S.lg + '_stats_through'];
   const notif = window.Notification && location.protocol !== 'file:' ? (Notification.permission === 'granted' ? '<br>alerts on' : '<br><a href="#" data-alerts>Enable late-news alerts</a>') : '';
   const snapAge = m[S.lg + '_odds_snapshot'] ? (Date.now() - Date.parse(m[S.lg + '_odds_snapshot'])) / 60000 : null;
   const stale = snapAge != null && snapAge > 90 ? `<br><b style="color:var(--amber)">Stale lines (${snapAge > 1440 ? Math.round(snapAge / 1440) + 'd' : Math.round(snapAge / 60) + 'h'} old): re-check your book before trusting any grade.</b>` : '';
-  const up = upcomingGames(L());
+  const up = S.lg === 'ucl' ? [] : upcomingGames(L());
   const slateStale = !up.length && (L().games || []).length ? '<br><b style="color:var(--amber)">Slate has already tipped — waiting on the next refresh for the upcoming slate.</b>' : '';
+  if (S.lg === 'ucl') { $('#fresh').innerHTML = `UCL built <b>${esc(fmtET((window.UCL_DATA || {}).generated))}</b><br>Next matchday ${esc((window.UCL_DATA || {}).matchday || '–')}`; return; }
   $('#fresh').innerHTML = `Lines <b>${esc(snapTime(S.lg) || '–')}</b><br>Stats through ${st ? esc(fmtDate(st)) : '–'} · built ${esc(fmtET(m.generated))}${stale}${slateStale}${notif}`;
 }
 
@@ -84,13 +85,15 @@ function render() {
   if ($('#stake') && keep.stake !== undefined && keep.focus === 'stake') $('#stake').value = keep.stake;
   if ($('#betodds') && keep.odds) $('#betodds').value = keep.odds;
   if (keep.focus && $('#' + keep.focus) && keep.focus !== 'bq') { try { $('#' + keep.focus).focus(); } catch (e) { /* ignore */ } }
-  const v = {top: viewTop, browse: viewBrowse, games: viewGames, def: viewDef, inj: viewInj, rec: viewRec, match: viewMatch, clv: viewCLV, bank: viewBank, tracker: viewTracker, steam: viewSteam, sim: viewSim, grades: viewGrades, build: viewPB, pg: viewPG, ask: viewAsk}[S.view];
-  $('#view').innerHTML = subNav() + (D.lg[S.lg] ? v() : '<div class="empty">No data for this league yet. Run the odds + props build.</div>');
+  const v = {alerts: viewAlerts, top: viewTop, browse: viewBrowse, games: viewGames, def: viewDef, inj: viewInj, rec: viewRec, match: viewMatch, clv: viewCLV, bank: viewBank, tracker: viewTracker, steam: viewSteam, sim: viewSim, grades: viewGrades, build: viewPB, pg: viewPG, ask: viewAsk}[S.view];
+  const uclView = {top: viewUCLTop, games: viewUCLGames, build: viewUCLParlay, ask: viewUCLAsk, alerts: viewAlerts}[S.view];
+  $('#view').innerHTML = subNav() + (S.lg === 'ucl' ? (uclView ? uclView() : viewUCLTop()) : D.lg[S.lg] ? v() : '<div class="empty">No data for this league yet. Run the odds + props build.</div>');
   $('#sources').innerHTML = sources();
   if (typeof mobileTune === 'function') mobileTune();
 }
 
 function sources() {
+  if (S.lg === 'ucl') return `<b>Sources & timestamps.</b> Fixtures and main-line odds: ESPN public scoreboard (posted book prices, built ${esc(fmtET((window.UCL_DATA || {}).generated))}). Form: Champions League collect (${esc((window.UCL_DATA || {}).form_source || 'sample')} data). No player-prop odds feed — score-or-assist names are candidates, not priced legs. Edges shrunk halfway to the market, capped +8. 21+. Gamble responsibly.`;
   const m = D.meta;
   return `<b>Sources & timestamps.</b> Lines: Action Network aggregate of posted sportsbook prices (snapshot ${esc(snapTime(S.lg))}). Player/team stats: ESPN box scores${S.lg === 'nba' ? ', Basketball Reference (usage, assist rate, pace, ratings)' : ', nflverse'}, through ${esc(fmtDate(m[S.lg + '_stats_through']))}. Injuries: ESPN injury feed, fetched ${esc(fmtET(m.generated))}.
   Cow's model % is shrunk toward the market's no-vig price and edge claims are capped at +8 pts until calibration earns more. Not a guarantee. Simulated/estimated figures are labelled; prices shown are real posted prices. Parlay probabilities assume independence unless flagged. 21+. Gamble responsibly.`;
@@ -111,7 +114,7 @@ function viewTop() {
   const scopeLine = `<div class="warn" style="border-color:var(--pasture)"><b>Scope:</b> ${sc.scanned ?? l.props.length} main-line props scanned, ${sc.published ?? l.props.length} published across ${sc.games_with_lines ?? new Set(l.props.map(p => p.game)).size} of ${upGames.length} upcoming games${sc.games_on_slate != null ? ` (${sc.games_on_slate} games on the schedule)` : ''}.${(sc.games_without_lines || []).length ? ` <b>No lines posted yet:</b> ${esc(sc.games_without_lines.join(', '))}.` : ''}${(sc.teams_without_props || []).length ? ` <b>No published props:</b> ${esc(sc.teams_without_props.join(', '))} (their lines were single-book/unverified and excluded, not missing from the slate).` : ''} Excluded: ${exc || 'none'}${sc.steals_blocks_scanned_not_shown ? `; ${sc.steals_blocks_scanned_not_shown} steals/blocks props scanned and never shown` : ''}. Not every sportsbook is covered (DraftKings, PrizePicks and Underdog are not available to this app).</div>`;
   const det = (title, inner) => `<details class="panel" style="margin:8px 0" data-dk="${esc(title.split(' ')[0])}" ${DET_OPEN.has(title.split(' ')[0]) ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">${title}</summary>${inner}</details>`;
   const nInj = [...new Set(picks.flatMap(p => [p.team, p.opp]))].reduce((a, tm) => a + ((l.injuries || {})[tm] || []).filter(e => e.out || e.conflict).length, 0);
-  return `<h1>Cow's picks</h1><div class="sub">${esc(slate)} · ${upGames.length} games · best legs overall, no forced split. Tap a card to see why.</div>
+  return `<h1>Cow's picks</h1>${alertsBanner()}<div class="sub">${esc(slate)} · ${upGames.length} games · best legs overall, no forced split. Tap a card to see why.</div>
   ${tpToggles()}${tpc ? `<div class="sub" style="margin-bottom:6px">Your filters are on (${tpc.pool} picks match).</div>` : ''}${favSections(picks)}
   ${det(`Filters${tpc ? ' · active' : ''}`, tpPanel())}${det(`Injury watch · ${nInj} listed on these teams`, injWatch(picks) + newsHtml)}${det('About this slate', scopeLine + warn)}
   ${(l.cow_watch || []).length ? det('Watch list · closest to playable', `<div class="panel watchlist">${l.cow_watch.map(w => { const p = P(w.id); return p ? `<div class="leg" data-open="${esc(p.id)}"><span class="sidebadge ${p.side === 'over' ? 'o' : 'u'}">${p.side.toUpperCase()}</span><div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(w.why)} · ${esc(p.cow.trigger.text)}</s></div><b class="odds">${p.score}</b></div>` : ''; }).join('')}<div class="sub" style="margin-top:6px">One number or one news item away. Not carded until they clear the bar.</div></div>`) : ''}
@@ -401,12 +404,13 @@ function openPlayer(lg, pid) {
 
 /* ---------------------------------------------------------------- events */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-logbet],[data-delbet],[data-exportbets],[data-alerts],[data-slip],[data-unslip],[data-clearslip],[data-slipbtn],[data-team],[data-lg],[data-view],[data-open],[data-close],[data-side],[data-step],[data-n],[data-resetline],[data-tog],[data-mk],[data-more],[data-pl],[data-xpl],[data-gameprops],[data-gf]');
+  const t = e.target.closest('[data-alerts-seen],[data-logbet],[data-delbet],[data-exportbets],[data-alerts],[data-slip],[data-unslip],[data-clearslip],[data-slipbtn],[data-team],[data-lg],[data-view],[data-open],[data-close],[data-side],[data-step],[data-n],[data-resetline],[data-tog],[data-mk],[data-more],[data-pl],[data-xpl],[data-gameprops],[data-gf]');
   if (!t) { if (!e.target.closest('.search')) $('#sugg').classList.remove('show'); if (e.target.id === 'ov') closeDetail(); return; }
   const d = t.dataset;
   if ('logbet' in d) logBet();
   else if (d.delbet) { BETS.splice(+d.delbet, 1); saveBets(); render(); }
   else if ('exportbets' in d) exportBets();
+  else if ('alertsSeen' in d) { markAlertsSeen(); render(); }
   else if ('alerts' in d) { e.preventDefault(); Notification.requestPermission().then(() => renderChrome()); }
   else if (d.slip) { const q = P(d.slip), why = q && slipBlock(S.lg, q); if (why) toast(why); else if (q) { SLIP.legs.push({lg: S.lg, id: d.slip, side: q.side}); saveSlip(); renderSlip(); } t.textContent = '✓ In slip'; $('#slipwrap').classList.add('show'); }
   else if (d.unslip) { const k = SLIP.legs.findIndex(x => legKey(x.lg, x.id, x.side) === d.unslip); if (k >= 0) SLIP.legs.splice(k, 1); saveSlip(); renderSlip(); }
@@ -474,7 +478,9 @@ async function poll() {
     try { const rt = await (await fetch('record.js', {cache: 'no-cache'})).text();
       window.RECORD = JSON.parse(rt.replace(/^window\.RECORD\s*=\s*/, '').replace(/;\s*$/, '')); } catch (e) { /* keep old record */ }
     if (window.COW) COW.apply(nd);   // fresh data gets Cow's ranking too, never the raw pipeline order
+    const nAlerts = diffAlerts({meta: D.meta, lg: D.lg}, nd);
     D.meta = nd.meta; D.lg = nd.lg; index(); render(); watchCheck();
+    if (nAlerts) toast(`${nAlerts} material change${nAlerts > 1 ? 's' : ''} — see the Alerts tab.`);
     const moved = []; Object.values(D.lg).forEach(l => (l.props || []).forEach(p => { if (oldLine[p.id] != null && oldLine[p.id] !== p.line && (p.tier < 2 || (p.veto || []).some(w => /moved past/.test(w)))) moved.push(p); }));
     const past = moved.filter(p => (p.veto || []).some(w => /moved past/.test(w)));
     if (past.length) toast(`Line moved past the trigger, demoted: ${past.slice(0, 3).map(p => `${p.player} ${num(oldLine[p.id])} → ${num(p.line)}`).join(', ')}${past.length > 3 ? '…' : ''}`);
@@ -489,6 +495,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 /* keep every card's "line N min ago" text current and red past 30 minutes, without re-rendering */
 setInterval(() => document.querySelectorAll('.agebadge[data-snap]').forEach(el => { const a = lineAge({snap: el.dataset.snap}); el.textContent = a.mins == null ? 'line time unknown' : 'line ' + a.txt; el.classList.toggle('old', a.stale); }), 30000);
 
-index(); watchCheck(true); render();
+index(); seedAlerts(); watchCheck(true); render();
 const m0 = location.hash.match(/#\/p\/(.+)/);
 if (m0) { const id = decodeURIComponent(m0[1]), lg = id.split('-')[0]; if (D.lg[lg]) { S.lg = lg; render(); openDetail(id); } }

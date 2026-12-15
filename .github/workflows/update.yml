@@ -10,6 +10,7 @@ on:
   schedule:
     - cron: "19 14,15 * * *"        # ~10:19 AM ET (EDT/EST), full rebuild
     - cron: "*/15 20-23,0-4 * * *"  # game-day window, gated to 4:00-11:30 PM ET
+    - cron: "*/15 14-23 * * 2,3"    # UCL matchdays (Tue/Wed), gated below
   workflow_dispatch:
     inputs:
       mode:
@@ -47,6 +48,8 @@ jobs:
               run, mode = True, mode or "lines"
           elif 600 <= mins <= 660:      # 10:00-11:00 AM ET morning window
               run, mode = True, "full"
+          elif now.weekday() in (1, 2) and 585 <= mins <= 1080:  # UCL matchday: 9:45 AM-6:00 PM ET (~3h before 12:45 PM kickoff to after 3 PM kickoffs)
+              run, mode = True, "lines"
           elif 960 <= mins <= 1410:     # 4:00-11:30 PM ET game-day window
               run, mode = True, "lines"
           else:
@@ -104,6 +107,7 @@ jobs:
           python3 -W ignore scripts/odds.py || echo "odds failed (keeping previous lines)"
           python3 -W ignore scripts/props_build.py || echo "props build failed (keeping previous board)"
           python3 -W ignore scripts/picks_log.py || echo "grading failed"
+          python3 -W ignore scripts/ucl_board.py || echo "ucl board failed (keeping previous)"
 
       - name: Heal record from shipped seed (richest wins)
         if: steps.gate.outputs.run == 'true'
@@ -118,7 +122,7 @@ jobs:
         run: |
           git config user.name "cow-props-bot"
           git config user.email "cow-props-bot@users.noreply.github.com"
-          git add data.js record.js version.json news_nba.json news_nfl.json 2>/dev/null || true
+          git add data.js record.js version.json news_nba.json news_nfl.json ucl-data.js 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No data change; nothing to publish."
           else
