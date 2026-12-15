@@ -340,7 +340,7 @@ def main(build_league):
         pids = {p["id"] for p in picks}
         data["lg"][lg] = {"scope": scope, "news": news, "zones": res["zones"], "dots": res["dots"], "pos_grid": res["pos_grid"], "props": res["props"], "games": res["games"], "injuries": res["inj"], "picks": [p["id"] for p in picks],
                           "parlays": build_parlays(picks, res["props"]), "consistency": cons, "game_lines": game_lines(res, lg),
-                          "full_pass": sum(1 for p in picks if p["m"][p["side"]]["full"])}
+                          "full_pass": sum(1 for p in picks if p["m"][p["side"]]["full"]), "ask_players": __import__("ask_data").ask_players(lg)}
         print(f"  picks {len(picks)} (full pass {data['lg'][lg]['full_pass']}), consistency rows {len(cons)}")
     APP.mkdir(exist_ok=True)
     tmp = APP / "data.js.tmp"
