@@ -105,6 +105,10 @@ jobs:
           python3 -W ignore scripts/props_build.py || echo "props build failed (keeping previous board)"
           python3 -W ignore scripts/picks_log.py || echo "grading failed"
 
+      - name: Heal record from shipped seed (richest wins)
+        if: steps.gate.outputs.run == 'true'
+        run: python3 scripts/heal_record.py
+
       - name: Verify the board still renders
         if: steps.gate.outputs.run == 'true'
         run: node test-render.js && node test-cow-engine.js && node test-consistency.js

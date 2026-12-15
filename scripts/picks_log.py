@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from tracker import model_ver, tracker_payload
+from heal_record import heal_record
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "picks" / "model_log.csv"
 OUT = (ROOT if (ROOT / "index.html").exists() else ROOT / "app") / "record.js"
@@ -482,6 +483,9 @@ def grades_payload(df, day=None):
 
 
 def summarize():
+    # Self-heal first: if a pre-guard run already clobbered record.js to
+    # zero, restore the shipped seed (richest wins, never downgrades).
+    heal_record()
     # Anti-clobber: a cold Actions cache starts with no log; writing that
     # empty summary over the shipped record.js would erase the graded
     # history (the Dec 15 "0 logged / 0 graded" bug). Keep the richer file.
