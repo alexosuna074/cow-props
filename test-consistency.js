@@ -31,7 +31,7 @@ sandbox.window = sandbox; sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 for (const f of ['data.js', 'cow-engine.js', 'record.js', 'charts.js', 'cards.js', 'custom.js',
   'mybook.js', 'clv.js', 'tracker.js', 'corr.js', 'steam.js', 'sim.js', 'bank.js', 'parlay.js',
-  'mobile.js', 'gamelines.js', 'ucl-data.js', 'alerts.js', 'ucl.js', 'app.js'])
+  'mobile.js', 'gamelines.js', 'ucl-data.js', 'alerts.js','cow-cards.js', 'ucl.js', 'app.js'])
   vm.runInContext(fs.readFileSync(f, 'utf8'), sandbox, {filename: f});
 
 let errors = 0;
@@ -51,5 +51,13 @@ for (const t of ['SA', 'CLE', 'DEN', 'POR'])
   check('players chips include slate team ' + t, pg.includes(`data-pgteam="${t}"`));
 check('freshness label is ET-labelled', els['#fresh'].innerHTML.includes('ET'));
 check('record shipped history present (not 0 logged)', vm.runInContext('(window.RECORD||{}).total_logged > 0', sandbox));
+
+const cardsHtml = render('cards');
+check("Cow's Cards tab renders with reasoning trail", cardsHtml.includes("Cow's Cards") && cardsHtml.includes('Reasoning trail'));
+check('cards name weakest leg + watch trigger', cardsHtml.includes('Weakest leg') && cardsHtml.includes('What would change it'));
+for (const q of ['Jalen Brunson points last 10','Embiid over 24.5 points last 10 home','Naz Reid threes last 15 away','best unders today','top overs rebounds','injuries MIN','best assists LAL']) {
+  const h = vm.runInContext(`S.lg='nba'; askAnswer(${JSON.stringify(q)})`, sandbox);
+  check('Ask Cow answers: ' + q, h.length > 80 && !/didn't recognise|Nothing in the data/.test(h));
+}
 console.log(errors ? '\n' + errors + ' consistency errors' : '\nAll consistency checks pass');
 process.exit(errors ? 1 : 0);
