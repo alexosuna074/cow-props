@@ -1,0 +1,62 @@
+/* Muse sync: the Muse Space board is the single source of truth for NBA.
+   muse-board.js carries that exact snapshot (same props, projections, gates,
+   lines, timestamps). When its slate matches the pipeline slate, it replaces
+   the pipeline's NBA board before cow-engine judges it, so the website shows
+   the same picks, Cow's Play and cards as the Muse version. A stale or
+   mismatched snapshot is ignored and the pipeline board stands, labeled by
+   its own timestamp. NFL/UCL/Ask Cow data stay from the pipeline. */
+(function () {
+  'use strict';
+  var B = window.MUSE_BOARD, D = window.PROP_DATA;
+  if (!B || !D || !D.lg || !D.lg.nba || !B.props || !B.props.length) return;
+  var slate = D.meta && D.meta.nba_slate_date;
+  if (slate && B.slateDate && String(slate).slice(0, 10) !== B.slateDate) return;
+  var L = D.lg.nba;
+  /* Normalize Muse props to the fields web views read (derived, not invented:
+     passes/fails counted from the Muse chips themselves). */
+  B.props.forEach(function (p) {
+    p.dates = p.dates || [];
+    if (!p.h2h) p.h2h = {vals: []};
+    if (!p.ladder) p.ladder = [];
+    p.q = !!p.q;
+    p.ctx = p.ctx || {};
+    if (!p.ctx.pm && p.pm) p.ctx.pm = p.pm;
+    if (p.ctx.starter_share == null && p.starting != null) p.ctx.starter_share = p.starting ? 1 : 0;
+    ['over', 'under'].forEach(function (side) {
+      var m = p.m && p.m[side]; if (!m) return;
+      var chips = (m.F || []).concat(m.H || []);
+      if (m.passes == null) m.passes = chips.filter(function (c) { return c.pass === true; }).length;
+      if (!m.fails) m.fails = chips.filter(function (c) { return c.pass === false; })
+        .map(function (c) { return c.id; });
+      if (m.warns == null) m.warns = chips.filter(function (c) { return c.warn; }).length;
+      if (m.gap == null && p.line) m.gap = side === 'over' ? (p.proj - p.line) / p.line : (p.line - p.proj) / p.line;
+      if (!m.margin) {
+        var v = (p.vals || []).slice(-10);
+        var hits = v.filter(function (x) { return side === 'over' ? x > p.line : x < p.line; });
+        m.margin = {hits: hits.length, n: v.length,
+          abs: hits.length ? Math.round(hits.reduce(function (a, x) {
+            return a + Math.abs(x - p.line); }, 0) / hits.length * 10) / 10 : 0};
+      }
+      if (!m.trigger) m.trigger = {playable: null, passes_now: null,
+        note: 'trigger computed by Cow engine on this board'};
+    });
+    if (p.pm && !p.pm.notes) p.pm.notes = [];
+  });
+  L.props = B.props;
+  if (B.games && B.games.length) L.games = B.games;
+  if (B.injuries) L.injuries = B.injuries;
+  if (B.pos_grid) L.pos_grid = B.pos_grid;
+  if (B.scope) L.scope = B.scope;
+  D.meta = D.meta || {};
+  D.meta.muse_sync = {generatedAt: B.generatedAt, slateDate: B.slateDate,
+    note: 'NBA board is the Muse Space snapshot, synced verbatim'};
+  /* Honest as-of: the board the visitor sees is the Muse pull time (ET). */
+  var d = new Date(B.generatedAt);
+  if (!isNaN(d)) {
+    var et = new Date(d.toLocaleString('en-US', {timeZone: 'America/New_York'}));
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    D.meta.generated = et.getFullYear() + '-' + pad(et.getMonth() + 1) + '-' + pad(et.getDate()) +
+      'T' + pad(et.getHours()) + ':' + pad(et.getMinutes()) + '-05:00';
+    D.meta.nba_odds_snapshot = B.generatedAt;
+  }
+})();
