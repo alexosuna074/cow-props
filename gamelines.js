@@ -70,18 +70,38 @@ function glWhy(g, lg, s, injuries) {
   if (s.odds != null) out.push(`Best posted price at the main line: ${s.odds > 0 ? '+' : ''}${s.odds} (${s.book}).`);
   return out.join(' ');
 }
+function glMoneyline(g, lg) {
+  /* Value moneyline only: model chance from margin projection, edge vs
+     implied, and never a -250-or-worse price (Alejandro rejected ~-300
+     Celtics ML as too low value Dec 14). No projection = no ML claim. */
+  const pr = g.proj || null; if (!pr || g.ml_home == null || g.ml_away == null) return null;
+  const sd = (GL_SD[lg] || GL_SD.nba).margin;
+  const pHome = glPhi(pr.margin_home / sd);
+  const imp = o => o > 0 ? 100 / (o + 100) : -o / (-o + 100);
+  const sides = [{team: g.home, odds: g.ml_home, p: pHome}, {team: g.away, odds: g.ml_away, p: 1 - pHome}]
+    .map(x => ({...x, edge: x.p - imp(x.odds)}));
+  const best = sides.sort((a, b) => b.edge - a.edge)[0];
+  if (best.odds <= -250 || best.edge < 0.03) return {kind: 'moneyline', team: best.team, odds: best.odds,
+    p: best.p, edgePts: null, strength: 'pass', label: best.team + ' ML',
+    trigger: 'Pass: ' + (best.odds <= -250 ? 'price too short for value' : 'edge under 3 pts') + '.',
+    why: 'Model ' + Math.round(best.p * 100) + '% vs implied ' + Math.round(imp(best.odds) * 100) + '%. Moneylines need a value price, not just the likely winner.'};
+  return {kind: 'moneyline', team: best.team, odds: best.odds, p: best.p, edgePts: best.edge * 100,
+    strength: best.edge >= 0.06 ? 'strong' : 'lean2', label: best.team + ' ML',
+    trigger: 'Play ' + best.team + ' ML at ' + (best.odds > 0 ? '+' : '') + best.odds + ' or better; drop if it steams past value.',
+    why: 'Value moneyline: model ' + Math.round(best.p * 100) + '% vs implied ' + Math.round(imp(best.odds) * 100) + '% (+' + Math.round(best.edge * 100) + ' pts), price not juiced past -250.'};
+}
 function glGame(g, lg, injuries) {
-  const spread = glSide(g, lg, 'spread'), total = glSide(g, lg, 'total');
+  const spread = glSide(g, lg, 'spread'), total = glSide(g, lg, 'total'), ml = glMoneyline(g, lg);
   [spread, total].forEach(s => { if (s) { s.strength = glStrength(s.edgePts, lg, s.kind); s.trigger = glTrigger(s, lg); s.why = glWhy(g, lg, s, injuries); } });
-  const ranked = [spread, total].filter(Boolean).sort((a, b) =>
+  const ranked = [spread, total, ml].filter(Boolean).sort((a, b) =>
     ((b.p ?? 0.5) - (a.p ?? 0.5)) || ((b.edgePts ?? 0) - (a.edgePts ?? 0)));
-  return {g, spread, total, best: ranked[0] || null};
+  return {g, spread, total, moneyline: ml, best: ranked.find(x => x.strength !== 'pass') || ranked[0] || null};
 }
 function glBoard(lg, league) {
   return (league.game_lines || []).filter(g => !g.start || Date.parse(g.start) > Date.now()).map(g => glGame(g, lg, league.injuries));
 }
 function glBestOfNight(board) {
-  const all = board.flatMap(x => [x.spread, x.total].filter(Boolean).map(s => ({...s, game: x.g})));
+  const all = board.flatMap(x => [x.spread, x.total, x.moneyline].filter(Boolean).map(s => ({...s, game: x.g})));
   const playable = all.filter(s => s.strength !== 'pass');
   return (playable.length ? playable : all).sort((a, b) => (b.p ?? 0.5) - (a.p ?? 0.5))[0] || null;
 }
