@@ -180,7 +180,7 @@
   function tipWindow(startIso) {
     var h = new Date(startIso).toLocaleString('en-US', {hour: 'numeric', hour12: false, timeZone: 'America/New_York'});
     h = parseInt(h, 10);
-    return h < 20 ? 'early' : h < 21 ? 'mid' : 'late';
+    return h <= 20 ? 'early' : h < 22 ? 'mid' : 'late';
   }
   function decimal(odds) { return odds > 0 ? 1 + odds / 100 : 1 + 100 / -odds; }
   function american(dec) { return dec >= 2 ? Math.round((dec - 1) * 100) : -Math.round(100 / (dec - 1)); }
@@ -322,6 +322,32 @@
     return cards;
   }
 
+  /* Cow's Play: the exact chat answer. Top 3 singles, or a named 2-legger
+     when the top two are clean and in different games, one leg only, or an
+     honest pass. Weakest leg, correlation and quarter-Kelly capped stake
+     named; never force a card the board does not support. */
+  function buildCowPlay(L) {
+    var pool = cardPool(L);
+    var singles = pickLegs(pool, {max: 3});
+    if (!singles.length) return {verdict: 'pass', name: "Cow's Play: pass tonight",
+      note: 'No leg clears every gate at a playable price. Watch list only; do not force it.',
+      legs: [], stake: 0};
+    var top2 = singles.slice(0, 2);
+    var twoLeg = top2.length === 2 && top2[0].game !== top2[1].game &&
+      top2.every(function (p) { return p.cow.tier === 'Clean'; });
+    var legs = twoLeg ? top2 : singles;
+    var card = enrichCard(buildCard(
+      twoLeg ? "Cow's Play: the 2-legger" : singles.length === 1 ? "Cow's Play: one leg only" : "Cow's Play: top 3 singles",
+      twoLeg ? 'Top two clean legs, different games. Play as the 2-legger or as singles.'
+        : singles.length === 1 ? 'Only one leg clears the bar. Play it alone or pass.'
+        : 'Best three legs on the board as singles, best overall, no forced split.', legs), legs, 'play', L);
+    card.verdict = twoLeg ? '2-legger' : singles.length === 1 ? 'one-leg' : 'singles';
+    card.recheck = 'Pre-tip recheck: injury report and starters for ' +
+      legs.map(function (p) { return p.player; }).join(', ') +
+      '; drop any leg whose line moves past its trigger or whose minutes role changes.';
+    return card;
+  }
+
   /* Re-judge the whole board, rebuild picks and tip-window cards. */
   function apply(D) {
     if (!D || !D.lg) return D;
@@ -381,6 +407,7 @@
       var bestCard = buildCard('Best of the night (4 legs)', 'The four strongest legs on the board, whatever window they tip in.', best);
       L.parlays = cards.concat(bestCard ? [bestCard] : []);
       L.cow_cards = buildCowCards(L);
+      L.cow_play = buildCowPlay(L);
       L.cow_scope = {scanned: L.props.length, eligible: pool.length,
         excluded: L.props.filter(function (p) { return p.cow.gates.length; }).length};
     });
@@ -388,7 +415,8 @@
   }
 
   var api = {apply: apply, evaluate: evaluate, trigger: trigger, matchup: matchup,
-    hitRate: hitRate, tipWindow: tipWindow, BANNED: BANNED, buildCowCards: buildCowCards, trail: trail};
+    hitRate: hitRate, tipWindow: tipWindow, BANNED: BANNED, buildCowCards: buildCowCards,
+    buildCowPlay: buildCowPlay, trail: trail};
   root.COW = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root.PROP_DATA) apply(root.PROP_DATA);
