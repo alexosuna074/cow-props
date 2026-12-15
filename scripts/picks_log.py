@@ -26,6 +26,16 @@ COLS = ["logged_at", "lg", "id", "start", "player", "pid", "team", "opp", "stat"
 
 FIRST = ROOT / "picks" / "first_seen.csv"
 
+# Cold-cache guard: picks/ is gitignored and lives in Actions cache. Create
+# it and seed missing files from samples/ so a cold cache cannot crash grading.
+(ROOT / "picks").mkdir(parents=True, exist_ok=True)
+_seed = ROOT / "samples" / "picks"
+if _seed.is_dir():
+    import shutil as _shutil
+    for _f in _seed.iterdir():
+        if _f.is_file() and not (ROOT / "picks" / _f.name).exists():
+            _shutil.copy2(_f, ROOT / "picks" / _f.name)
+
 
 def record_first_seen(lg, props, t):
     """Append-only: the line a leg showed the FIRST time it was seen on a side. Never overwritten, so later moves cannot erase the original number.
