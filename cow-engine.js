@@ -200,6 +200,113 @@
       })};
   }
 
+
+  /* Reasoning trail in Cow's chat order. Missing inputs are labeled
+     unverified, never filled in. */
+  function trail(p) {
+    var ev = p.cow, m = p.m[p.side], c = p.ctx || {}, steps = [];
+    var chip = function (id) { return ev.chips.filter(function (x) { return x.id === id; })[0]; };
+    var add = function (k, t) { if (t) steps.push({k: k, t: t}); };
+    add('Role/minutes', chip('F1') ? chip('F1').note : 'unverified: no role/minutes read in feed');
+    add('Injury impact', chip('F2') ? chip('F2').note : 'unverified: no injury-impact read');
+    add('Matchup DvP', ev.matchup.text + (c.dvp_blend_note ? ' (' + c.dvp_blend_note + ')' : ''));
+    add('Teammate competition', chip('F4') ? chip('F4').note : (c.competition_note || 'unverified'));
+    add('Last-3 + floor', chip('F5') ? chip('F5').note : 'unverified');
+    add('Hit rate', ev.hit.h + '/' + ev.hit.n + ' last 10 ' + p.side + ' ' + fmt(p.line) +
+      ' (season ' + (p.hit[p.side].season || []).join('/') + '); bar is 70%+');
+    add('Projection gap', 'projection ' + fmt(p.proj) + ' vs line ' + fmt(p.line) + ' = ' +
+      (ev.gap >= 0 ? '+' : '') + Math.round(ev.gap * 100) + '% (bar ' + Math.round(needGap(p.stat) * 100) + '%+)');
+    add('Usage/script', [c.usg ? fmt(c.usg) + '% usage' : 'usage unverified',
+      p.script || c.script_text || 'script unverified'].join('; '));
+    if (c.cohort && c.cohort.n) add('Opponent-history cohort',
+      'last ' + c.cohort.n + ' similar-profile players vs ' + p.opp + ' averaged ' +
+      Math.round(c.cohort.ratio * 100) + '% of their own season average' +
+      (c.cohort.low_conf ? ' (low confidence sample)' : '') +
+      (c.cohort.last3 && c.cohort.last3.length ? '; recent: ' + c.cohort.last3.map(function (x) {
+        return x.name + ' ' + x.v + ' (avg ' + x.avg + ')'; }).join(', ') : ''));
+    else add('Opponent-history cohort', 'unverified: no similar-profile cohort in feed');
+    if (!p.h2h || !p.h2h.vals || !p.h2h.vals.length)
+      add('Head-to-head', 'unverified: no prior meeting sample in feed');
+    if (p.lg === 'nfl') add('Weather', 'unverified in this feed: check forecast before kickoff');
+    add('Trigger', ev.trigger.text);
+    return steps;
+  }
+  function cardPool(L) {
+    /* Flagged risk = drop: no F1/F2 fails, no questionable, no injury-risk flag. */
+    return L.props.filter(function (p) {
+      return p.cow.eligible && !p.q &&
+        !p.cow.fails.some(function (f) { return f.id === 'F1' || f.id === 'F2'; });
+    }).sort(function (a, b) { return b.cow.score - a.cow.score; });
+  }
+  function pickLegs(pool, opts) {
+    var legs = [], pp = {}, gp = {};
+    pool.forEach(function (p) {
+      if (legs.length >= opts.max || pp[p.pid] || (opts.used && opts.used[p.id])) return;
+      if (opts.game && String(p.game) !== String(opts.game)) return;
+      if (opts.window && tipWindow(p.start) !== opts.window) return;
+      if (!opts.perGame && (gp[p.game] || 0) >= 2) return;
+      gp[p.game] = (gp[p.game] || 0) + 1; pp[p.pid] = 1; legs.push(p);
+    });
+    return legs;
+  }
+  function enrichCard(card, legs, kind, L) {
+    if (!card) return null;
+    card.kind = kind;
+    /* matchup comparison ranked across this card's legs, best to worst */
+    var ranked = legs.slice().sort(function (a, b) { return b.cow.matchup.pts - a.cow.matchup.pts; });
+    card.matchup_rank = ranked.map(function (p) { return p.player + ' (' + p.cow.matchup.verdict + ')'; });
+    card.legs.forEach(function (l, i) {
+      var p = legs[i], m = p.m[p.side];
+      l.edge = Math.round(p.cow.edge * 1000) / 10;
+      l.score = p.cow.score; l.tier = p.cow.tier;
+      l.matchup_rank = ranked.indexOf(p) + 1;
+      l.reason = p.cow.reason; l.risk = p.cow.risk; l.trail = trail(p);
+      l.trigger = p.cow.trigger.text;
+      l.clv = p.seen ? ('first seen ' + fmt(p.seen.line) + ', now ' + fmt(p.line) +
+        ' — line moved ' + (p.side === 'over' ? (p.line < p.seen.line ? 'toward us' : 'against us')
+          : (p.line > p.seen.line ? 'toward us' : 'against us'))) : 'no earlier snapshot: CLV unverified yet';
+    });
+    var g = (L.games || []).filter(function (x) { return legs.some(function (p) { return p.game === x.id; }); });
+    card.script = g.map(function (x) {
+      return x.away + ' @ ' + x.home + ': spread ' + x.home + ' ' + (x.spread_home > 0 ? '+' : '') +
+        x.spread_home + ', total ' + x.total;
+    }).join('; ') || 'script unverified';
+    card.watch = 'What would change it: a scratch or starter change on any leg, steam through a trigger (' +
+      legs.map(function (p) { return p.player.split(' ').slice(-1)[0] + ' ' + p.cow.trigger.text.replace(/\.$/, ''); }).join('; ') +
+      '), or a returning teammate taking usage. Rebuilt on every refresh; locked at tip.';
+    card.tip = legs.map(function (p) { return p.start; }).sort()[0];
+    /* quarter-Kelly on model chance, capped: stake sizing by edge, not vibes */
+    var dec = 1; legs.forEach(function (p) { dec *= decimal(p.m[p.side].odds); });
+    var kelly = dec > 1 ? (card.est_prob * dec - 1) / (dec - 1) : 0;
+    card.stake = kelly > 0 ? Math.max(1, Math.min(25, Math.round(1000 * kelly / 4))) : 0;
+    card.stake_note = kelly > 0 ? 'Quarter-Kelly on a $1,000 bankroll, capped at $25. Model chance is an estimate; size down if your book number is worse.'
+      : 'No positive Kelly stake at this price: pass or play for fun money only.';
+    return card;
+  }
+  function buildCowCards(L) {
+    var pool = cardPool(L), used = {}, cards = {per_game: [], windows: [], best: null};
+    [['early', 'Early Night'], ['late', 'Late Night']].forEach(function (w) {
+      var legs = pickLegs(pool, {max: 4, window: w[0], used: used});
+      legs.forEach(function (p) { used[p.id] = 1; });
+      var c = enrichCard(buildCard(w[1] + ' (' + legs.length + ' legs)',
+        'Best legs from the ' + w[0] + ' tips, chosen the chat way. No repeats across windows.', legs), legs, w[0], L);
+      cards.windows.push(c || {kind: w[0], name: w[1], legs: [], empty: 'No leg clears the bar in this window. Watch list below; do not force it.'});
+    });
+    var bestLegs = pickLegs(pool, {max: 4});
+    cards.best = enrichCard(buildCard('Best of the Night (' + bestLegs.length + ' legs)',
+      'Strongest legs on the board, best overall, no forced split.', bestLegs), bestLegs, 'best', L);
+    (L.games || []).forEach(function (g) {
+      var legs = pickLegs(pool, {max: 4, game: g.id, perGame: true});
+      var c = enrichCard(buildCard(g.away + ' @ ' + g.home + ' (' + legs.length + ' legs)',
+        'Same-game card: correlation is real, chance is approximate.', legs), legs, 'game', L);
+      cards.per_game.push(c || {kind: 'game', name: g.away + ' @ ' + g.home, legs: [],
+        empty: 'No leg in this game clears the bar. Watch list below.'});
+    });
+    cards.scope = {scanned: L.props.length, eligible: pool.length,
+      note: 'Super-deep scan: every published main-line prop judged both sides; steals/blocks scanned, never carded.'};
+    return cards;
+  }
+
   /* Re-judge the whole board, rebuild picks and tip-window cards. */
   function apply(D) {
     if (!D || !D.lg) return D;
@@ -258,6 +365,7 @@
       });
       var bestCard = buildCard('Best of the night (4 legs)', 'The four strongest legs on the board, whatever window they tip in.', best);
       L.parlays = cards.concat(bestCard ? [bestCard] : []);
+      L.cow_cards = buildCowCards(L);
       L.cow_scope = {scanned: L.props.length, eligible: pool.length,
         excluded: L.props.filter(function (p) { return p.cow.gates.length; }).length};
     });
@@ -265,7 +373,7 @@
   }
 
   var api = {apply: apply, evaluate: evaluate, trigger: trigger, matchup: matchup,
-    hitRate: hitRate, tipWindow: tipWindow, BANNED: BANNED};
+    hitRate: hitRate, tipWindow: tipWindow, BANNED: BANNED, buildCowCards: buildCowCards, trail: trail};
   root.COW = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root.PROP_DATA) apply(root.PROP_DATA);
