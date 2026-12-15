@@ -73,7 +73,7 @@ function diffAlerts(oldD, newD) {
   }
   return addAlerts(out);
 }
-const unseenAlerts = () => { const seen = new Set(seenStore()); return alertStore().filter(a => !seen.has(a.id)); };
+const unseenAlerts = () => { const seen = new Set(seenStore()); return alertStore().filter(a => !seen.has(a.id) && (typeof S === 'undefined' || a.lg === S.lg)); };
 function markAlertsSeen() { LS.set(SEEN_KEY, JSON.stringify(alertStore().map(a => a.id))); }
 function alertsBanner() {
   const un = unseenAlerts().filter(a => a.lg === S.lg || S.lg === 'ucl');
@@ -84,7 +84,7 @@ function alertsBanner() {
     <button class="chip on" data-view="alerts" style="margin-left:8px">View alerts</button></div>`;
 }
 function viewAlerts() {
-  const list = alertStore();
+  const list = alertStore().filter(a => a.lg === S.lg);
   const sev = {high: 'High', med: 'Med', low: 'Low'};
   const body = list.length ? list.map(a => `<div class="glrow"><div>
       <span class="lean ${a.sev === 'high' ? 'strong' : a.sev === 'med' ? 'lean2' : 'pass'}">${sev[a.sev] || a.sev}</span>
@@ -92,7 +92,7 @@ function viewAlerts() {
       <div class="why">${esc(a.detail)}</div></div>
       ${a.leg ? `<button class="chip" data-open="${esc(a.leg)}">Leg</button>` : ''}</div>`).join('')
     : `<div class="empty">${cowMark(34)}<div>No material changes yet. Scratches, steam, trigger flips and pick changes will land here as refreshes diff the board.</div></div>`;
-  return `<h1>Alerts</h1><div class="sub">Material changes only — injury/status flips, steam, legs in/out of the picks, verdict flips. Deduped; seen state is per visitor.</div>
+  return `<h1>${S.lg.toUpperCase()} Alerts</h1><div class="sub">Material changes only — injury/status flips, steam, legs in/out of the picks, verdict flips. Deduped; seen state is per visitor.</div>
     <div class="panel" style="margin-top:12px">${body}</div>
     ${list.length ? '<button class="chip" data-alerts-seen style="margin-top:10px">Mark all seen</button>' : ''}`;
 }
