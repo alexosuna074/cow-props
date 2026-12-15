@@ -259,7 +259,7 @@
       if (legs.length >= opts.max || pp[p.pid] || (opts.used && opts.used[p.id])) return;
       if (opts.game && String(p.game) !== String(opts.game)) return;
       if (opts.window && tipWindow(p.start) !== opts.window) return;
-      if (!opts.perGame && (gp[p.game] || 0) >= 2) return;
+      if (!opts.perGame && !opts.noCap && (gp[p.game] || 0) >= 2) return;
       gp[p.game] = (gp[p.game] || 0) + 1; pp[p.pid] = 1; legs.push(p);
     });
     return legs;
@@ -328,7 +328,7 @@
      named; never force a card the board does not support. */
   function buildCowPlay(L) {
     var pool = cardPool(L);
-    var singles = pickLegs(pool, {max: 3});
+    var singles = pickLegs(pool, {max: 3, noCap: true});  /* best overall, no forced split (Muse parity) */
     if (!singles.length) return {verdict: 'pass', name: "Cow's Play: pass tonight",
       note: 'No leg clears every gate at a playable price. Watch list only; do not force it.',
       legs: [], stake: 0};
@@ -370,10 +370,10 @@
       var pool = L.props.filter(function (p) { return p.cow.eligible; })
         .sort(function (a, b) { return b.cow.score - a.cow.score; });
       /* Picks: best legs overall, one per player, max two per game, no forced split. */
-      var picks = [], seenPlayer = {}, perGame = {};
+      var picks = [], seenPlayer = {};
       pool.forEach(function (p) {
-        if (picks.length >= 8 || seenPlayer[p.pid] || (perGame[p.game] || 0) >= 2) return;
-        seenPlayer[p.pid] = 1; perGame[p.game] = (perGame[p.game] || 0) + 1; picks.push(p);
+        if (picks.length >= 8 || seenPlayer[p.pid]) return;
+        seenPlayer[p.pid] = 1; picks.push(p);
       });
       L.picks = picks.map(function (p) { return p.id; });
       /* Honest thin-slate state: closest legs that are one number or one news
