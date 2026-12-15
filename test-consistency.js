@@ -59,5 +59,10 @@ for (const q of ['Jalen Brunson points last 10','Embiid over 24.5 points last 10
   const h = vm.runInContext(`S.lg='nba'; askAnswer(${JSON.stringify(q)})`, sandbox);
   check('Ask Cow answers: ' + q, h.length > 80 && !/didn't recognise|Nothing in the data/.test(h));
 }
+const css = fs.readFileSync('cow.css', 'utf8'), idx = fs.readFileSync('index.html', 'utf8');
+check('Muse parity: 4-col tab grid, two-row header, Light toggle', css.includes('grid-template-columns:repeat(4,1fr)') && idx.includes('top-row1') && idx.includes('data-theme-toggle'));
+check('eight tabs in Muse order', vm.runInContext("GROUPS.map(g=>g[1]).join('|')", sandbox) === "Picks|Cow's Cards|Parlay|Ask Cow|Players|Games|Alerts|Record");
+check('no text truncation in parity CSS', !/text-overflow:\s*ellipsis/.test(css.split('Muse Space parity')[1] || ''));
+check('sweat + CLV by card type present', render('cards').includes("Cow's Cards") && typeof vm.runInContext('ccClvPanel', sandbox) === 'function');
 console.log(errors ? '\n' + errors + ' consistency errors' : '\nAll consistency checks pass');
 process.exit(errors ? 1 : 0);
