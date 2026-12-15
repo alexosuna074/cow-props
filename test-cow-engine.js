@@ -63,5 +63,14 @@ const trig = COW.trigger(leg({line: 39.5, proj: 45.5, stat: 'pra',
   vals: [40, 44, 38, 46, 42, 48, 41, 39, 47, 45]}), 'over');
 ok('trigger reads play/drop like Cow writes it', /Play 39\.5 or lower, drop 40\+/.test(trig.text) && trig.passes);
 
+/* Regression Dec 15: a league with exactly one eligible leg crashed
+   buildCowPlay (buildCard returns null under 2 legs), failing every
+   GitHub refresh at the verify step so fresh data never committed. */
+const soloId = D.lg.nba.picks[0];
+const solo = JSON.parse(JSON.stringify(D.lg.nba.props.find(x => x.id === soloId)));
+const soloD = COW.apply({meta: {}, lg: {nba: {props: [solo], games: [], picks: [], parlays: []}}});
+ok('one eligible leg builds a one-leg Cow Play, no crash',
+  soloD.lg.nba.cow_play.verdict === 'one-leg' && soloD.lg.nba.cow_play.legs.length === 1);
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
