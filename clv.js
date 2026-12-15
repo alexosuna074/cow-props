@@ -33,7 +33,7 @@ function viewCLV() {
     ${noClose ? `<b>${noClose} started legs have no close captured</b> and are left out of every number below.` : ''}</div>
   <div class="grid2" style="margin-top:12px"><div class="panel"><h2>Overall</h2><div class="kv"><div><span class="mono">Beat the close</span><b class="${o.beat >= 0.5 ? 'hg' : 'hr'}">${cvPct(o.beat)}</b></div><div><span class="mono">Legs rated</span><b>${o.n || 0}</b></div><div><span class="mono">Avg line CLV</span><b>${cvNum(o.avg_line)}</b></div><div><span class="mono">Top-5 picks</span><b>${cvPct((C.picks || {}).beat)} of ${(C.picks || {}).n || 0}</b></div></div></div>
     <div class="panel"><h2>Rolling beat-the-close rate</h2>${cvChart(C.series)}</div></div>
-  <div class="grid2" style="margin-top:12px">${cvTable('By tier', C.by_tier)}${cvTable('By market', C.by_market)}</div>
+  <div class="grid2" style="margin-top:12px">${cvTable('By tier', C.by_tier)}${cvTable('By market', C.by_market)}${typeof ccClvPanel === 'function' ? ccClvPanel() : ''}</div>
   <h2 style="margin-top:18px">Legs (last 30 days)</h2><div class="chips" style="margin:6px 0">
     <select data-cv="tier"><option value="all">All tiers</option>${tiers.map(t => `<option ${CV.tier === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
     <select data-cv="mk"><option value="all">All markets</option>${mks.map(t => `<option ${CV.mk === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
@@ -64,3 +64,20 @@ function viewGrades() {
 }
 
 document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.cv; if (k) { CV[k] = e.target.value; render(); } });
+
+/* CLV by Cow's Card type (current slate, vs first-seen line; historical
+   record has no card-type field yet, so this never invents a backfill). */
+function ccClvPanel() {
+  const cards = (typeof L === 'function' && L().cow_cards) || null;
+  if (!cards) return '';
+  const groups = {};
+  [cards.best, ...(cards.windows || []), ...(cards.per_game || [])].filter(Boolean).forEach(c => {
+    const k = c.kind === 'best' ? 'Best of the Night' : c.kind === 'game' ? 'Per game' : c.name.replace(/ \(\d+ legs\)/, '');
+    (c.legs || []).forEach(l => { (groups[k] = groups[k] || []).push(l); });
+  });
+  const rows = Object.entries(groups).map(([k, legs]) => {
+    const rated = legs.filter(l => /beat|missed|\+|-/.test(l.clv || ''));
+    return `<tr><td>${esc(k)}</td><td>${legs.length}</td><td>${rated.length ? esc(rated.map(l => l.clv).join(' · ')) : '<span class="sub">no close captured yet</span>'}</td></tr>`;
+  }).join('');
+  return `<div class="panel"><h2>CLV by card type</h2><div class="sub">Current Cow's Cards vs first-seen line. Historical legs predate card types, so no backfilled numbers.</div><table class="books"><tr><th>Card</th><th>Legs</th><th>CLV so far</th></tr>${rows}</table></div>`;
+}
