@@ -78,6 +78,23 @@ function ccCard(c) {
     <button class="chip on" data-ccslip="${esc(c.kind)}|${esc(c.name)}">Add card to my slip</button>
   </section>`;
 }
+function cowPlayHtml() {
+  const l = L(), play = l.cow_play;
+  if (!play) return '';
+  if (!play.legs || !play.legs.length)
+    return `<section class="panel cccard"><h2>${cowMark(24)}${esc(play.name)}</h2><div class="empty">${esc(play.note)}</div></section>`;
+  let gl = '';
+  try {
+    if (typeof glBoard === 'function' && typeof glBestOfNight === 'function') {
+      const best = glBestOfNight(glBoard(S.lg, l));
+      if (best) gl = `<p><b>Best spread/total:</b> ${esc(best.label)}${best.odds != null ? ' ' + fmtOdds(best.odds) : ''} — ${esc(best.trigger || '')} ${esc(best.why || '')}</p>`;
+      const mls = glBoard(S.lg, l).map(x => x.moneyline).filter(Boolean);
+      if (mls.length) gl += `<p><b>Moneyline value check:</b> ${mls.map(m => esc(m.label) + ' ' + fmtOdds(m.odds) + ' — ' + esc(m.trigger)).join(' · ')}</p>`;
+    }
+  } catch (e) { /* game lines unverified: say nothing rather than invent */ }
+  return ccCard(play).replace('</section>', gl +
+    `<p><b>Pre-tip recheck:</b> ${esc(play.recheck || 'Injury report, starters, and line vs trigger on every leg.')}</p></section>`);
+}
 function viewCowCards() {
   const l = L(), cards = l.cow_cards;
   if (!cards) return `<h1>Cow's Cards</h1><div class="empty">${cowMark(34)}<div>No cards built for this league yet.</div></div>`;
