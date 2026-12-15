@@ -141,3 +141,104 @@ span.warn{display:block;margin:8px 0;line-height:1.5;box-sizing:border-box}
   .panel,.card{box-sizing:border-box;max-width:100%}
   img{max-width:100%}
 }
+
+/* ===== Muse Space parity + simplify (Dec 15) =====
+   Same header/tabs/cards as the Muse version, simpler: Cards/Picks first,
+   plain labels, big tap targets, reasoning behind progressive disclosure. */
+.topbar{position:sticky;top:0;z-index:50}
+.top-in{display:block;max-width:1100px;padding:10px 14px 6px}
+.top-row{display:flex;align-items:center;gap:10px;min-width:0}
+.top-row1{justify-content:space-between}
+.top-row2{margin-top:8px}
+.top-actions{display:flex;gap:8px;align-items:center;flex:none}
+.themebtn{padding:10px 14px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-weight:700;min-height:44px}
+.top-in .slipbtn{min-height:44px}
+.brand{font-size:19px;min-width:0}
+.brand span{white-space:nowrap}
+.seg{flex:none}
+.seg button{min-height:40px;padding:8px 13px}
+.search{flex:1;min-width:0;max-width:none;margin-left:0}
+.search input{min-height:44px;border-radius:14px}
+.fresh{margin-top:7px;text-align:left;font-size:11.5px;line-height:1.45}
+.nav{max-width:1100px;margin:0 auto;padding:8px 14px 12px;display:grid;grid-template-columns:repeat(4,1fr);gap:7px;overflow:visible}
+.nav button{min-height:46px;padding:9px 6px;border-radius:14px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:13.5px;font-weight:700;white-space:normal;line-height:1.2;text-align:center}
+.nav button.on{background:var(--amber);color:#1a1204;border-color:var(--amber);box-shadow:0 0 14px #E8A33D55}
+main{max-width:1100px;padding:18px 14px 64px}
+h1{font-size:26px;line-height:1.15;margin-bottom:6px}
+h2{font-size:18px}
+.panel,.card{border-radius:20px}
+.panel{padding:16px}
+.sub{font-size:14px;line-height:1.55}
+.chip,.subnav button{min-height:44px;padding:10px 15px}
+.subnav{flex-wrap:wrap;overflow:visible}
+.pill{padding:5px 11px;white-space:normal}
+.hero{height:168px!important}
+.hero img{height:162px}
+.big{font-size:54px}
+.ctitle{font-size:19px}.ctitle em{font-size:24px}
+.kv{gap:8px}.kv>div{padding:11px 12px;min-width:0}.kv b{font-size:19px;overflow-wrap:anywhere}
+details.panel>summary{min-height:44px;display:flex;align-items:center;font-size:15px}
+button,input,select,textarea{font-size:16px}
+input,select{min-height:44px}
+/* Leg rows: name + matchup/verdict/trigger full width and wrapping;
+   avatar/badge and price/score/Add stack on their own row. No truncation. */
+.leg,.parlay .leg,.watchlist .leg,.slipwrap .leg{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.leg .n{flex:1 1 100%;order:-1;min-width:0;overflow-wrap:anywhere;line-height:1.45}
+.leg .n s{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+.leg .odds{margin-left:auto}
+.cclegtop{flex-wrap:wrap}
+.cclegmain{flex:1 1 calc(100% - 40px)}
+.ccprob{flex-direction:row;align-items:baseline;gap:8px;margin-left:36px;text-align:left}
+.pbtop{grid-template-columns:52px minmax(0,1fr)}
+.pbprob{grid-column:1/-1;display:flex;align-items:baseline;justify-content:center;gap:8px}
+.pbprob b{display:inline}
+.glrow{flex-wrap:wrap}.glrow>div{min-width:0;overflow-wrap:anywhere}
+.prow{flex-wrap:wrap}.prow .n{flex:1 1 100%;order:-1;min-width:0;overflow-wrap:anywhere}
+.tbl td,.tbl th{white-space:normal;overflow-wrap:anywhere}
+.pl{min-width:0}
+.warn,.alertbar{overflow-wrap:anywhere;line-height:1.55}
+.sweat{border-color:#2ee66b66}
+.sweatrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding:9px 0;border-top:1px solid var(--line);line-height:1.45}
+.sweatrow:first-of-type{border-top:0}
+@media(max-width:600px){
+  .top-in{padding:9px 12px 5px}
+  .nav{padding:7px 12px 10px;gap:6px}
+  .nav button{font-size:12.5px;min-height:44px;padding:8px 3px}
+  main{padding:15px 12px 56px}
+  .panel{padding:14px}
+  .cccard{padding:14px}
+  .hero{height:154px!important}.hero img{height:148px}
+  .big{font-size:48px}
+  .search input{font-size:16px}
+  .fresh{font-size:11px}
+  .slipwrap{top:auto;bottom:12px;left:8px;right:8px;width:auto;z-index:70}
+}
+/* Light theme (header Light toggle, same as Muse Space) */
+html[data-theme="light"]{--bg:#F6F1E6;--panel:#FFFDF7;--panel2:#F1E8D5;--line:#D8C9A8;--text:#17233B;--muted:#4B5870;--dim:#6B7790;color-scheme:light}
+html[data-theme="light"],html[data-theme="light"] body{background-color:#F6F1E6;background-image:linear-gradient(180deg,#FFF8EA,#F6F1E6 55%,#EDE2CC)}
+html[data-theme="light"] .topbar{background:rgba(255,248,234,.94)}
+html[data-theme="light"] .card,html[data-theme="light"] .panel{background:linear-gradient(180deg,#FFFDF7,#FBF4E4)}
+html[data-theme="light"] .ccleg,html[data-theme="light"] .pbleg,html[data-theme="light"] .kv>div,html[data-theme="light"] .box{background:#FFF8EA}
+html[data-theme="light"] .search input,html[data-theme="light"] input,html[data-theme="light"] select,html[data-theme="light"] textarea{background:#FFFDF7;color:var(--text)}
+html[data-theme="light"] .brand span{color:var(--text)}
+
+/* Exact Muse spec refinements */
+.top-in,.nav,main{max-width:1152px}
+.top-in{padding:8px 12px 4px}.nav{padding:4px 12px 10px;gap:2px}
+.nav button{min-height:40px;border:0;background:transparent;color:var(--dim);border-radius:8px;font-size:12.5px}
+.nav button.on{background:#162540;color:var(--text);box-shadow:inset 0 -2px 0 var(--amber)}
+.navbadge{display:inline-block;min-width:20px;padding:1px 6px;border-radius:99px;background:#ff8a7a;color:#1a0505;font-family:var(--mono);font-size:11px;font-weight:800;vertical-align:1px}
+main{padding-top:12px}
+h1{font-size:22px}
+.panel{border-radius:24px;padding:14px}
+.card{border-radius:26px}
+.hero{height:168px!important}.hero img{height:140px}
+.big{font-size:46px}
+.leg,.parlay .leg,.watchlist .leg{display:flex;flex-wrap:nowrap;gap:10px;align-items:flex-start}
+.leg .sidebadge{flex:0 0 44px;text-align:center;margin:0;padding:4px 2px}
+.leg .n{flex:1 1 auto;order:0;font-size:14px}
+.leg .n s{font-size:12px;color:var(--dim)}
+.leg .odds{font-family:var(--mono);font-size:13px;flex:none}
+.cclegtop{flex-wrap:nowrap}.ccprob{flex-direction:column;margin-left:0;text-align:right}
+.subnav button{min-height:38px}
+@media(min-width:640px){.nav{display:flex;overflow-x:auto}.nav button{flex:1 0 auto;padding:8px 14px}.panel{padding:20px}h1{font-size:24px}}
