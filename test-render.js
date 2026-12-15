@@ -22,7 +22,7 @@ const sandbox = {
 };
 sandbox.window = sandbox; sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
-const scripts = ['data.js', 'cow-engine.js', 'record.js', 'charts.js', 'cards.js', 'custom.js',
+const scripts = ['data.js', 'muse-board.js', 'muse-sync.js', 'cow-engine.js', 'record.js', 'charts.js', 'cards.js', 'custom.js',
   'mybook.js', 'clv.js', 'tracker.js', 'corr.js', 'steam.js', 'sim.js', 'bank.js', 'parlay.js',
   'mobile.js', 'gamelines.js', 'ucl-data.js', 'alerts.js', 'cow-cards.js', 'ucl.js', 'app.js'];
 let errors = 0;
