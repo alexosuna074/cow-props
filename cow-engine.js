@@ -275,7 +275,7 @@
       l.edge = Math.round(p.cow.edge * 1000) / 10;
       l.score = p.cow.score; l.tier = p.cow.tier;
       l.matchup_rank = ranked.indexOf(p) + 1;
-      l.reason = p.cow.reason; l.risk = p.cow.risk; l.trail = trail(p);
+      l.reason = (p.cow.stretch ? 'Stretch leg (fills the 4-legger on Cow judgment: usage/injuries/matchup/form over strict parameters). ' : '') + p.cow.reason; l.risk = p.cow.risk; l.trail = trail(p);
       l.trigger = p.cow.trigger.text;
       l.clv = p.seen ? ('first seen ' + fmt(p.seen.line) + ', now ' + fmt(p.line) +
         ' — line moved ' + (p.side === 'over' ? (p.line < p.seen.line ? 'toward us' : 'against us')
@@ -298,20 +298,41 @@
       : 'No positive Kelly stake at this price: pass or play for fun money only.';
     return card;
   }
+  function fillTo4(L, legs, opts) {
+    /* Alejandro Dec 15: parlay section always 4-leggers. Strict pool first;
+       if short, fill with Cow's best judgment near-misses (usage, injuries,
+       matchup, form) and label them stretch legs. Never Q, never steals/blocks. */
+    if (legs.length >= 4) return legs;
+    var have = {}, players = {};
+    legs.forEach(function (p) { have[p.id] = 1; players[p.pid] = 1; });
+    var relaxed = L.props.filter(function (p) {
+      return !have[p.id] && !players[p.pid] && !p.q &&
+        !(opts.used && opts.used[p.id]) &&
+        !/steals|blocks/i.test(p.label) &&
+        p.m[p.side].odds >= -220;
+    }).sort(function (a, b) { return b.cow.score - a.cow.score; });
+    relaxed.forEach(function (p) {
+      if (legs.length >= 4 || players[p.pid]) return;
+      if (opts.game && String(p.game) !== String(opts.game)) return;
+      if (opts.window && tipWindow(p.start) !== opts.window) return;
+      p.cow.stretch = true; players[p.pid] = 1; legs.push(p);
+    });
+    return legs;
+  }
   function buildCowCards(L) {
     var pool = cardPool(L), used = {}, cards = {per_game: [], windows: [], best: null};
     [['early', 'Early Night'], ['late', 'Late Night']].forEach(function (w) {
-      var legs = pickLegs(pool, {max: 4, window: w[0], used: used});
+      var legs = fillTo4(L, pickLegs(pool, {max: 4, window: w[0], used: used}), {window: w[0], used: used});
       legs.forEach(function (p) { used[p.id] = 1; });
       var c = enrichCard(buildCard(w[1] + ' (' + legs.length + ' legs)',
         'Best legs from the ' + w[0] + ' tips, chosen the chat way. No repeats across windows.', legs), legs, w[0], L);
       cards.windows.push(c || {kind: w[0], name: w[1], legs: [], empty: 'No leg clears the bar in this window. Watch list below; do not force it.'});
     });
-    var bestLegs = pickLegs(pool, {max: 4});
+    var bestLegs = fillTo4(L, pickLegs(pool, {max: 4}), {});
     cards.best = enrichCard(buildCard('Best of the Night (' + bestLegs.length + ' legs)',
       'Strongest legs on the board, best overall, no forced split.', bestLegs), bestLegs, 'best', L);
     (L.games || []).forEach(function (g) {
-      var legs = pickLegs(pool, {max: 4, game: g.id, perGame: true});
+      var legs = fillTo4(L, pickLegs(pool, {max: 4, game: g.id, perGame: true}), {game: g.id});
       var c = enrichCard(buildCard(g.away + ' @ ' + g.home + ' (' + legs.length + ' legs)',
         'Same-game card: correlation is real, chance is approximate.', legs), legs, 'game', L);
       cards.per_game.push(c || {kind: 'game', name: g.away + ' @ ' + g.home, legs: [],
