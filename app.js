@@ -61,7 +61,7 @@ function renderSlip() {
 
 /* ---------------------------------------------------------------- chrome */
 /* Six simple tabs; the rest sit one tap away in a small row under the tab they belong to. */
-const GROUPS = [['top', 'Picks', [['top', 'Picks'], ['alerts', 'Alerts']]], ['build', 'Parlay', [['build', 'Parlay']]], ['ask', 'Ask Cow', [['ask', 'Ask Cow']]],
+const GROUPS = [['top', 'Picks', [['top', 'Picks'], ['alerts', 'Alerts']]], ['cards', "Cow's Cards", [['cards', "Cow's Cards"]]], ['build', 'Parlay', [['build', 'Parlay']]], ['ask', 'Ask Cow', [['ask', 'Ask Cow']]],
   ['pg', 'Players', [['pg', 'Search a player'], ['browse', 'Full board']]], ['games', 'Games', [['games', 'Lines'], ['def', 'Defense'], ['match', 'Matchups'], ['inj', 'Injuries'], ['steam', 'Line moves'], ['sim', 'Simulator']]], ['rec', 'Record', [['rec', 'Record'], ['tracker', 'Tracker'], ['bank', 'Bankroll'], ['clv', 'Closing lines'], ['grades', "Yesterday's grades"]]]];
 const subNav = () => { const g = GROUPS.find(x => x[2].some(k => k[0] === S.view)); return g && g[2].length > 1 ? `<div class="subnav">${g[2].map(([k, n]) => `<button class="${S.view === k ? 'on' : ''}" data-view="${k}">${n}</button>`).join('')}</div>` : ''; };
 function renderChrome() {
@@ -85,8 +85,8 @@ function render() {
   if ($('#stake') && keep.stake !== undefined && keep.focus === 'stake') $('#stake').value = keep.stake;
   if ($('#betodds') && keep.odds) $('#betodds').value = keep.odds;
   if (keep.focus && $('#' + keep.focus) && keep.focus !== 'bq') { try { $('#' + keep.focus).focus(); } catch (e) { /* ignore */ } }
-  const v = {alerts: viewAlerts, top: viewTop, browse: viewBrowse, games: viewGames, def: viewDef, inj: viewInj, rec: viewRec, match: viewMatch, clv: viewCLV, bank: viewBank, tracker: viewTracker, steam: viewSteam, sim: viewSim, grades: viewGrades, build: viewPB, pg: viewPG, ask: viewAsk}[S.view];
-  const uclView = {top: viewUCLTop, games: viewUCLGames, build: viewUCLParlay, ask: viewUCLAsk, alerts: viewAlerts}[S.view];
+  const v = {alerts: viewAlerts, top: viewTop, browse: viewBrowse, games: viewGames, def: viewDef, inj: viewInj, rec: viewRec, match: viewMatch, clv: viewCLV, bank: viewBank, tracker: viewTracker, steam: viewSteam, sim: viewSim, grades: viewGrades, build: viewPB, pg: viewPG, ask: viewAsk, cards: viewCowCards}[S.view];
+  const uclView = {cards: viewUCLParlay, top: viewUCLTop, games: viewUCLGames, build: viewUCLParlay, ask: viewUCLAsk, alerts: viewAlerts}[S.view];
   $('#view').innerHTML = subNav() + (S.lg === 'ucl' ? (uclView ? uclView() : viewUCLTop()) : D.lg[S.lg] ? v() : '<div class="empty">No data for this league yet. Run the odds + props build.</div>');
   $('#sources').innerHTML = sources();
   if (typeof mobileTune === 'function') mobileTune();
