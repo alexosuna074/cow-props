@@ -24,13 +24,13 @@ sandbox.window = sandbox; sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 const scripts = ['data.js', 'cow-engine.js', 'record.js', 'charts.js', 'cards.js', 'custom.js',
   'mybook.js', 'clv.js', 'tracker.js', 'corr.js', 'steam.js', 'sim.js', 'bank.js', 'parlay.js',
-  'mobile.js', 'gamelines.js', 'ucl-data.js', 'alerts.js', 'ucl.js', 'app.js'];
+  'mobile.js', 'gamelines.js', 'ucl-data.js', 'alerts.js', 'cow-cards.js', 'ucl.js', 'app.js'];
 let errors = 0;
 for (const f of scripts) {
   try { vm.runInContext(fs.readFileSync(f, 'utf8'), sandbox, {filename: f}); }
   catch (e) { errors++; console.log('LOAD FAIL', f, e.message); }
 }
-const views = ['top', 'alerts', 'build', 'ask', 'pg', 'browse', 'games', 'def', 'match', 'inj', 'steam', 'sim', 'rec', 'tracker', 'bank', 'clv', 'grades'];
+const views = ['top', 'cards', 'alerts', 'build', 'ask', 'pg', 'browse', 'games', 'def', 'match', 'inj', 'steam', 'sim', 'rec', 'tracker', 'bank', 'clv', 'grades'];
 for (const lg of ['nba', 'nfl', 'ucl']) {
   for (const v of views) {
     try {
