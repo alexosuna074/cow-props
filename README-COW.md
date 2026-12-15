@@ -96,3 +96,11 @@ data changed. No secrets needed; feeds are public. Known limit: ESPN /
 Action Network sometimes refuse cloud IPs, in which case the previous board
 stays up labelled stale. Friends-safe: slip/bets/bankroll are per-visitor
 localStorage only; nothing personal is baked into the package.
+
+## Muse sync (Dec 15, 2026)
+The Muse Space board is the single source of truth for NBA. `muse-board.js`
+carries that exact snapshot; `muse-sync.js` swaps it in before the engine
+judges, so website picks/Cow's Play/cards match Muse. Every Muse refresh
+must run `scripts/sync_muse_board.py <getboard.json>` and push
+`muse-board.js` + `version.json` (PAT helper) alongside the website
+workflow dispatch. Stale-slate snapshots are ignored by the site.
