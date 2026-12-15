@@ -105,3 +105,39 @@ button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-v
 
 /* Alerts feed + UCL */
 .alertbar{border-color:var(--amber)!important;background:linear-gradient(180deg,#2a1f08,#0E1626)!important;color:var(--text)!important}
+
+/* Cow's Cards + mobile polish (Dec 15 upgrade) */
+span.warn{display:block;margin:8px 0;line-height:1.5;box-sizing:border-box}
+.cccard{margin:14px 0;padding:16px}
+.cchead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cchead h2{margin:0;font-size:20px}
+.cckv{margin:12px 0 6px}
+.cclegs{display:flex;flex-direction:column;gap:12px;margin:14px 0}
+.ccleg{border:1px solid var(--line);border-radius:14px;padding:12px;background:#0B1220;cursor:pointer;box-sizing:border-box}
+.cclegtop{display:flex;gap:10px;align-items:flex-start}
+.ccrank{flex:none;width:26px;height:26px;border-radius:50%;background:var(--amber);color:#1a1204;font-weight:800;display:grid;place-items:center;font-size:13px}
+.cclegmain{flex:1;min-width:0;line-height:1.45;overflow-wrap:anywhere}
+.ccprob{flex:none;text-align:right;display:flex;flex-direction:column;font-size:12px;color:var(--muted)}
+.ccprob b{font-size:18px;color:var(--text)}
+.cctrail{margin-top:8px;font-size:13px;color:var(--muted)}
+.cctrail summary{cursor:pointer;color:var(--amber2);font-weight:700;padding:6px 0}
+.cctrail ol{margin:6px 0;padding-left:20px;line-height:1.55}
+.ccfoot{font-size:13.5px;line-height:1.55;color:var(--muted)}
+.ccfoot b{color:var(--text)}
+.ccsec{margin:22px 0 4px}
+.ccchange{border-color:var(--amber);font-size:14px}
+.ccstale{border-color:var(--red);color:#ffd9d4;background:#33121a}
+.cclocked{opacity:.75}
+@media(max-width:600px){
+  .cccard{padding:13px}
+  .cchead h2{font-size:18px}
+  .ccprob b{font-size:16px}
+  .kv{grid-template-columns:1fr 1fr}
+  .nav{overflow-x:auto;scrollbar-width:none}
+  .nav button{flex:1 0 auto;padding:10px 8px;font-size:13px}
+  h1{font-size:24px;line-height:1.2}
+  .chip{max-width:100%;white-space:normal;text-align:left}
+  input,select,textarea{font-size:16px} /* stop iOS zoom on focus */
+  .panel,.card{box-sizing:border-box;max-width:100%}
+  img{max-width:100%}
+}
