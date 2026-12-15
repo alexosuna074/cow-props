@@ -1,0 +1,15 @@
+# Cow Props free server — Cloudflare Workers + D1 (free tier, $0).
+# Deploy steps are in server/README.md. No secrets in this file.
+name = "cow-props-api"
+main = "worker.mjs"
+compatibility_date = "2026-12-15"
+workers_dev = true
+
+[vars]
+# Public config only. ADMIN_KEY is set with: wrangler secret put ADMIN_KEY
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cow-props"
+# Filled in at deploy time from: wrangler d1 create cow-props
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
