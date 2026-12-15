@@ -185,8 +185,8 @@
   function decimal(odds) { return odds > 0 ? 1 + odds / 100 : 1 + 100 / -odds; }
   function american(dec) { return dec >= 2 ? Math.round((dec - 1) * 100) : -Math.round(100 / (dec - 1)); }
 
-  function buildCard(name, note, legs) {
-    if (legs.length < 2) return null;
+  function buildCard(name, note, legs, minLegs) {
+    if (legs.length < (minLegs || 2)) return null;
     var dec = 1, prob = 1, games = {}, teams = {};
     legs.forEach(function (p) {
       var m = p.m[p.side]; dec *= decimal(m.odds); prob *= m.p;
@@ -361,7 +361,10 @@
       twoLeg ? "Cow's Play: the 2-legger" : singles.length === 1 ? "Cow's Play: one leg only" : "Cow's Play: top 3 singles",
       twoLeg ? 'Top two clean legs, different games. Play as the 2-legger or as singles.'
         : singles.length === 1 ? 'Only one leg clears the bar. Play it alone or pass.'
-        : 'Best three legs on the board as singles, best overall, no forced split.', legs), legs, 'play', L);
+        : 'Best three legs on the board as singles, best overall, no forced split.', legs, 1), legs, 'play', L);
+    if (!card) return {verdict: 'pass', name: "Cow's Play: pass tonight",
+      note: 'No playable card could be built from the legs that clear the bar. Watch list only; do not force it.',
+      legs: [], stake: 0};
     card.verdict = twoLeg ? '2-legger' : singles.length === 1 ? 'one-leg' : 'singles';
     card.recheck = 'Pre-tip recheck: injury report and starters for ' +
       legs.map(function (p) { return p.player; }).join(', ') +
