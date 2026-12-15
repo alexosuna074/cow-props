@@ -253,37 +253,83 @@ document.addEventListener('click', e => {
 
 /* ---- Ask tab: plain-English questions answered from the data in this app (no outside lookups, nothing invented) ---- */
 const ASK = {q: '', html: '', ai: '', err: '', busy: false};
-const STAT_WORDS = [['pra', /\bpra\b|pts\+reb\+ast|points rebounds (and )?assists/], ['pr', /\bpr\b|pts\+reb|points (and )?rebounds/], ['pa', /\bpa\b|pts\+ast|points (and )?assists/], ['ra', /\bra\b|reb\+ast|rebounds (and )?assists/],
-  ['threes', /three|3s\b|3-?pt|3-pointer|triples/], ['rebounds', /rebound|rebs?\b|boards/], ['assists', /assist|\bast\b|dimes/], ['points', /point|\bpts\b|scor/]];
-function askAnswer(q0) {
-  const q = q0.toLowerCase().trim(); if (!q) return '';
-  const props = effProps(), st = (STAT_WORDS.find(([, re]) => re.test(q)) || [])[0];
-  const nm = /last (\d+)/.exec(q), n = /season|all games|this year/.test(q) ? 99 : (nm ? +nm[1] : 10), split = /\bhome\b/.test(q) ? 'home' : /\baway\b|\broad\b/.test(q) ? 'away' : 'all';
-  const names = [...new Map(props.map(p => [String(p.pid), p])).values()];
-  const who = names.filter(p => { const f = p.player.toLowerCase(), l = f.split(' ').slice(-1)[0]; return q.includes(f) || (l.length >= 4 && new RegExp('\\b' + l.replace(/[^a-z]/g, '') + '\\b').test(q.replace(/[^a-z ]/g, ''))); }).sort((a, b) => b.player.length - a.player.length)[0];
-  const teams = [...new Set(props.flatMap(p => [p.team, p.opp]))], tm = teams.find(t => new RegExp('\\b' + t.toLowerCase() + '\\b').test(q));
-  if (who) {
-    const mine = props.filter(p => String(p.pid) === String(who.pid)), p = mine.find(x => x.stat === st) || mine.sort((a, b) => (b.score || 0) - (a.score || 0))[0];
-    const ln = /(?:over|under|o|u|line|above|below|>|<)\s*(\d+(?:\.\d+)?)/.exec(q) || /\b(\d+\.5)\b/.exec(q), line = ln ? +ln[1] : p.line, side = /under|below|<|\bu\b/.test(q) ? 'under' : 'over';
-    const opp = /\bvs\.? ([a-z]{2,4})\b/.exec(q);
-    const idx = p.vals.map((_, i) => i).filter(i => (split === 'all' || (split === 'away') === String(p.opps[i]).startsWith('@')) && (!opp || String(p.opps[i]).toLowerCase().endsWith(opp[1])));
-    const take = idx.slice(-n), vals = take.map(i => p.vals[i]);
-    if (!vals.length) return `<div class="warn">No ${esc(p.label)} games for ${esc(p.player)} match that filter in the data I have.</div>`;
-    const hit = vals.filter(x => side === 'over' ? x > line : x < line).length, avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-    const ch = barChart({vals, labels: take.map(i => p.opps[i]), dates: take.map(i => p.dates[i]), line, side, n: 99});
-    return `<div class="panel"><b>${esc(p.player)}</b> — ${esc(p.label)}, ${n === 99 ? 'this season' : 'last ' + vals.length}${split !== 'all' ? ' ' + split + ' games' : ' games'}: <b>averaging ${avg.toFixed(1)}</b>, high ${Math.max(...vals)}, low ${Math.min(...vals)}. Went <b class="${hit / vals.length >= .5 ? 'hg' : 'hr'}">${side} ${line} in ${hit} of ${vals.length}</b> (${Math.round(hit / vals.length * 100)}%).<div class="sub">Tonight: ${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)} · posted line ${num(p.line)} · model projection ${p.proj.toFixed(1)}.</div><div style="overflow-x:auto;margin-top:8px">${ch}</div></div>`;
-  }
-  if (/injur|\bout\b|status|hurt|questionable/.test(q)) {
-    const ts = tm ? [tm] : teams, rows = ts.flatMap(t => ((L().injuries || {})[t] || []).map(e => `<div class="inj"><span class="s ${e.out ? '' : 'q'}">${esc(e.status.toUpperCase())}</span><div><b>${esc(e.name)}</b> <span class="sub">${esc(t)} · ${esc(e.note || '')}</span></div></div>`));
-    return `<div class="panel"><h2>Injuries${tm ? ' · ' + esc(tm) : ' · all teams playing today'}</h2>${rows.join('') || '<div class="sub">None listed.</div>'}</div>`;
-  }
-  if (/best|top|favorite|favourite|strongest|most|who/.test(q)) {
-    const side = /under/.test(q) ? 'under' : /over/.test(q) ? 'over' : null;
-    const rows = props.filter(p => (!side || p.side === side) && (!st || p.stat === st) && (!tm || p.team.toLowerCase() === tm.toLowerCase() || p.opp.toLowerCase() === tm.toLowerCase()) && p.m[p.side].edge > 0 && p.m[p.side].p >= 0.5 && strictEligible(p)).sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 8);
-    return `<div class="panel"><h2>Best ${side || 'overs and unders'}${st ? ' · ' + esc(st) : ''}${tm ? ' · ' + esc(tm) : ''} today</h2>${rows.map(p => `<div class="inj" data-open="${esc(p.id)}" style="cursor:pointer"><span class="s q">${p.side === 'over' ? 'O' : 'U'}</span><div><b>${esc(p.player)}</b> ${num(p.line)} ${esc(p.label)} <span class="sub">${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)} · model ${Math.round(p.m[p.side].p * 100)}% · ${fmtOdds(p.m[p.side].odds)}</span></div></div>`).join('') || '<div class="sub">Nothing clears the bar for that.</div>'}</div>`;
-  }
-  return `<div class="warn">I can answer questions about the players, lines and injuries in this app. I didn't recognise a player, a team or a "best / top" question in that. Try one of the examples below.</div>`;
+const ASK_TEAMS = {lakers:'LAL',knicks:'NY',warriors:'GS',celtics:'BOS',heat:'MIA',bucks:'MIL',wolves:'MIN',timberwolves:'MIN',nuggets:'DEN',spurs:'SA',cavs:'CLE',cavaliers:'CLE',blazers:'POR',sixers:'PHI','76ers':'PHI',hornets:'CHA',raptors:'TOR',magic:'ORL',hawks:'ATL',bulls:'CHI',pistons:'DET',pacers:'IND',nets:'BKN',wizards:'WSH',mavs:'DAL',mavericks:'DAL',rockets:'HOU',clippers:'LAC',grizzlies:'MEM',pelicans:'NO',suns:'PHX',kings:'SAC',jazz:'UTAH',thunder:'OKC'};
+const ASK_STATS = [['pra',/\bpra\b|pts\+reb\+ast|points rebounds (and )?assists/],['pr',/\bpr\b|pts\+reb|points (and )?rebounds/],['pa',/\bpa\b|pts\+ast|points (and )?assists/],['ra',/\bra\b|reb\+ast|rebounds (and )?assists/],
+ ['threes',/three|3s\b|3-?pt|3-pointer|triples|3pm/],['rebounds',/rebound|rebs?\b|boards/],['assists',/assist|\bast\b|dimes/],
+ ['passing_yards',/passing yards|pass yards/],['passing_tds',/passing (td|touchdown)/],['passing_interceptions',/interception|\bint\b/],
+ ['rushing_yards',/rushing yards|rush yards/],['receiving_yards',/receiving yards|rec yards/],['receptions',/reception|catches/],
+ ['carries',/carr(y|ies)|rush attempts/],['completions',/completion/],['attempts',/pass attempts/],
+ ['steals',/steal/],['blocks',/block/],['points',/point|\bpts\b|scor/]];
+const askNorm = x => String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9. ]/g,' ').replace(/\s+/g,' ').trim();
+function askLev(a,b){const m=a.length,n=b.length;if(Math.abs(m-n)>3)return 9;const d=Array.from({length:m+1},(_,i)=>[i,...Array(n).fill(0)]);for(let j=0;j<=n;j++)d[0][j]=j;for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n];}
+function askFindPlayer(q){
+  const pool=[...(L().ask_players||[])];
+  const seen=new Set(pool.map(p=>askNorm(p.player)));
+  effProps().forEach(p=>{if(!seen.has(askNorm(p.player)))pool.push({pid:p.pid,player:p.player,team:p.team,pos:p.pos,dates:p.dates,opps:p.opps,mins:p.mins,stats:{}});});
+  let best=null,bs=0;
+  for(const p of pool){const f=askNorm(p.player),parts=f.split(' '),last=parts[parts.length-1];let sc=0;
+    if(q.includes(f))sc=100;else if(last.length>=4&&new RegExp('\\b'+last+'\\b').test(q))sc=85;
+    else if(parts[0].length>=4&&new RegExp('\\b'+parts[0]+'\\b').test(q)&&q.includes(last.slice(0,4)))sc=70;
+    else{for(const w of q.split(' ')){if(w.length>=5&&askLev(w,last)<=2)sc=Math.max(sc,60-askLev(w,last)*5);}}
+    if(sc>bs){bs=sc;best=p;}}
+  return bs>=50?best:null;
 }
+function askVals(p,st){
+  const s=p.stats||{};
+  if(s[st])return s[st];
+  const sum=(...ks)=>ks.every(k=>s[k])?s[ks[0]].map((_,i)=>ks.reduce((a,k)=>a+s[k][i],0)):null;
+  if(st==='pra')return sum('points','rebounds','assists');
+  if(st==='pr')return sum('points','rebounds');
+  if(st==='pa')return sum('points','assists');
+  if(st==='ra')return sum('rebounds','assists');
+  const prop=effProps().find(x=>String(x.pid)===String(p.pid)&&x.stat===st);
+  return prop?prop.vals:null;
+}
+function askAnswer(q0){
+  const q=askNorm(q0); if(!q)return '';
+  const props=effProps(), st=(ASK_STATS.find(([,re])=>re.test(q))||[])[0];
+  const nm=/last (\d+)/.exec(q), n=/season|all games|this year/.test(q)?99:(nm?+nm[1]:10);
+  const split=/\bhome\b/.test(q)?'home':/\baway\b|\broad\b/.test(q)?'away':'all';
+  let tm=null; for(const [alias,code] of Object.entries(ASK_TEAMS)) if(new RegExp('\\b'+alias+'\\b').test(q))tm=code;
+  if(!tm){const codes=[...new Set([...props.flatMap(p=>[p.team,p.opp]),...Object.keys(L().injuries||{}),...(L().ask_players||[]).map(p=>p.team)])];
+    tm=codes.find(t=>new RegExp('\\b'+String(t).toLowerCase()+'\\b').test(q))||null;}
+  const who=/^(best|top|injuries|leaders?)\b/.test(q)?null:askFindPlayer(q.replace(/\bwemby\b/g,'wembanyama').replace(/\bshai\b/g,'gilgeous alexander').replace(/\bjokic\b/g,'jokic'));
+  if(who && !/injur/.test(q)){
+    const stat=st||(S.lg==='nfl'?'receiving_yards':'points');
+    const valsAll=askVals(who,stat);
+    if(!valsAll||!valsAll.length)return `<div class="warn">I found ${esc(who.player)} (${esc(who.team)}) but no ${esc(stat)} game log in this season's data. Try points, rebounds, assists or threes.</div>`;
+    const prop=props.find(x=>String(x.pid)===String(who.pid)&&x.stat===stat);
+    const ln=/(?:over|under|above|below)\s*(\d+(?:\.\d+)?)/.exec(q)||/\b(\d+\.5)\b/.exec(q);
+    const seasonAvg=valsAll.reduce((a,b)=>a+b,0)/valsAll.length;
+    const line=ln?+ln[1]:(prop?prop.line:Math.round(seasonAvg*2)/2);
+    const side=/under|below/.test(q)?'under':'over';
+    const idx=valsAll.map((_,i)=>i).filter(i=>split==='all'||(split==='away')===String(who.opps[i]||'').startsWith('@'));
+    const take=idx.slice(-n), vals=take.map(i=>valsAll[i]);
+    if(!vals.length)return `<div class="warn">No ${esc(stat)} games for ${esc(who.player)} match that filter${who.home_away_unverified?' (home/away is unverified in the NFL feed)':''}.</div>`;
+    const hit=vals.filter(x=>side==='over'?x>line:x<line).length, avg=vals.reduce((a,b)=>a+b,0)/vals.length;
+    const labels={points:'Points',threes:'3-Pointers Made',rebounds:'Rebounds',assists:'Assists',pra:'Pts+Reb+Ast',pr:'Pts+Reb',pa:'Pts+Ast',ra:'Reb+Ast'};
+    const ch=barChart({vals,labels:take.map(i=>who.opps[i]),dates:take.map(i=>who.dates[i]),line,side,n:99});
+    const tonight=prop?`Tonight: ${esc(prop.team)} ${prop.home?'vs':'@'} ${esc(prop.opp)} · posted line ${num(prop.line)} · model projection ${prop.proj.toFixed(1)} · model ${Math.round(prop.m[prop.side].p*100)}% ${prop.side}.`
+      :`${esc(who.team)} is not on tonight's posted slate in this app, so there is no line to grade — this is the season log only.`;
+    return `<div class="panel"><b>${esc(who.player)}</b> <span class="sub">${esc(who.team)} · ${esc(who.pos||'')}</span> — ${esc(labels[stat]||stat)}, ${n===99?'this season':'last '+vals.length}${split!=='all'?' '+split+' games':' games'}: <b>averaging ${avg.toFixed(1)}</b>, high ${Math.max(...vals)}, low ${Math.min(...vals)}. Went <b class="${hit/vals.length>=.5?'hg':'hr'}">${side} ${line} in ${hit} of ${vals.length}</b> (${Math.round(hit/vals.length*100)}%)${ln||prop?'':' vs his season-average line'}.<div class="sub">${tonight}</div><div style="overflow-x:auto;margin-top:8px">${ch}</div></div>`;
+  }
+  if(/injur|\bout\b|status|hurt|questionable/.test(q)){
+    const all=L().injuries||{}, ts=tm?[tm]:Object.keys(all);
+    const rows=ts.flatMap(t=>(all[t]||[]).map(e=>`<div class="inj"><span class="s ${e.out?'':'q'}">${esc(String(e.status).toUpperCase())}</span><div><b>${esc(e.name)}</b> <span class="sub">${esc(t)} · ${esc(e.note||'')}</span></div></div>`));
+    return `<div class="panel"><h2>Injuries${tm?' · '+esc(tm):' · teams in the feed'}</h2>${rows.join('')||'<div class="sub">None listed for that team in the feed.</div>'}</div>`;
+  }
+  if(/best|top|favorite|favourite|strongest|most|who|leader/.test(q)){
+    const side=/under/.test(q)?'under':/over/.test(q)?'over':null;
+    const rows=props.filter(p=>(!side||p.side===side)&&(!st||p.stat===st)&&(!tm||p.team===tm||p.opp===tm)&&p.m[p.side].edge>0&&p.m[p.side].p>=0.5&&strictEligible(p)).sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,8);
+    if(rows.length)return `<div class="panel"><h2>Best ${side||'overs and unders'}${st?' · '+esc(st):''}${tm?' · '+esc(tm):''} today</h2>${rows.map(p=>`<div class="inj" data-open="${esc(p.id)}" style="cursor:pointer"><span class="s q">${p.side==='over'?'O':'U'}</span><div><b>${esc(p.player)}</b> ${num(p.line)} ${esc(p.label)} <span class="sub">${esc(p.team)} ${p.home?'vs':'@'} ${esc(p.opp)} · model ${Math.round(p.m[p.side].p*100)}% · ${fmtOdds(p.m[p.side].odds)}</span></div></div>`).join('')}</div>`;
+    const stat=st||'points';
+    const leaders=(L().ask_players||[]).filter(p=>!tm||p.team===tm).map(p=>{const v=askVals(p,stat);if(!v||v.length<5)return null;const l10=v.slice(-10);return{p,avg:l10.reduce((a,b)=>a+b,0)/l10.length,n:l10.length};}).filter(Boolean).sort((a,b)=>b.avg-a.avg).slice(0,8);
+    if(leaders.length)return `<div class="panel"><h2>${esc(stat)} leaders${tm?' · '+esc(tm):''} (last 10)</h2><div class="sub">No posted prop clears the bar for that tonight, so here is the season form instead.</div>${leaders.map(({p,avg,n})=>`<div class="inj"><span class="s q">${esc(p.team)}</span><div><b>${esc(p.player)}</b> <span class="sub">averaging ${avg.toFixed(1)} ${esc(stat)} over last ${n}</span></div></div>`).join('')}</div>`;
+    return `<div class="warn">Nothing in the data answers that. Try a player name, a stat, or one of the examples.</div>`;
+  }
+  return `<div class="warn">I can answer about any player in this season's logs, tonight's lines, and injuries. Try "Brunson points last 10", "best unders today", or "injuries MIN".</div>`;
+}
+
 function viewAsk() {
   const ex = ['Jalen Brunson points last 10', 'Embiid over 24.5 points last 10 home', 'Naz Reid threes last 15 away', 'best unders today', 'top overs rebounds', 'injuries MIN', 'best assists LAL'];
   return `<h1>${cowMark(30)}Ask Cow</h1><div class="sub">Ask in plain English. Answers come only from the player logs, lines, model and injury data in this app — today's slate and this season. It won't answer from memory or guess.</div>
