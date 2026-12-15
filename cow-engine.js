@@ -130,6 +130,17 @@
     if (m.odds != null && m.odds < -160 && edge < 0.04) gates.push('juice ' + m.odds + ' without +4 pts of edge to pay for it');
     if (p.status && p.status.s === 'Out') gates.push('listed Out');
     if (p.line < 2.5 && chips.some(function (c) { return c.id === 'F1' && c.pass === false; })) gates.push('tiny line without a real role');
+    /* Dec 1 assist rule: floor of 4 in 8 of last 10, clear primary creator.
+       A spiky 8,2,9,1 profile is not a 70% leg even if the average clears. */
+    if (p.stat === 'assists' && side === 'over') {
+      var floorHits = (p.vals || []).slice(-10).filter(function (x) { return x >= 4; }).length;
+      if ((p.vals || []).length >= 8 && floorHits < 8) gates.push('assist floor fails: 4+ in only ' + floorHits + '/10 (bar 8/10)');
+      if (chips.some(function (c) { return c.id === 'F4' && c.pass === false; })) gates.push('not the clear primary creator: teammate competition splits assists');
+    }
+    /* NFL: run game + receptions prioritized (Alejandro Nov 22); passing
+       volume legs carry weather risk the feed cannot verify. */
+    if (p.lg === 'nfl' && /rushing|receptions|carries/.test(p.stat)) raw += 2;
+    if (p.lg === 'nfl' && /passing|completions|attempts/.test(p.stat)) raw -= 2;
 
     var tier, score;
     if (gates.length) { tier = 'Excluded'; score = Math.min(r1(raw), 59); }
@@ -218,6 +229,10 @@
       (ev.gap >= 0 ? '+' : '') + Math.round(ev.gap * 100) + '% (bar ' + Math.round(needGap(p.stat) * 100) + '%+)');
     add('Usage/script', [c.usg ? fmt(c.usg) + '% usage' : 'usage unverified',
       p.script || c.script_text || 'script unverified'].join('; '));
+    add('Team context', [c.pace_proj ? 'projected pace ' + fmt(c.pace_proj) : 'pace unverified',
+      c.total ? 'game total ' + fmt(c.total) : 'total unverified',
+      c.spread != null ? 'spread ' + fmt(c.spread) : 'spread unverified',
+      'master-KB style/ratings snapshot Dec 1, 2026 (not re-pulled nightly): direction only, unverified for tonight'].join('; '));
     if (c.cohort && c.cohort.n) add('Opponent-history cohort',
       'last ' + c.cohort.n + ' similar-profile players vs ' + p.opp + ' averaged ' +
       Math.round(c.cohort.ratio * 100) + '% of their own season average' +
