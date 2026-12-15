@@ -61,12 +61,12 @@ function renderSlip() {
 
 /* ---------------------------------------------------------------- chrome */
 /* Six simple tabs; the rest sit one tap away in a small row under the tab they belong to. */
-const GROUPS = [['top', 'Picks', [['top', 'Picks'], ['alerts', 'Alerts']]], ['cards', "Cow's Cards", [['cards', "Cow's Cards"]]], ['build', 'Parlay', [['build', 'Parlay']]], ['ask', 'Ask Cow', [['ask', 'Ask Cow']]],
-  ['pg', 'Players', [['pg', 'Search a player'], ['browse', 'Full board']]], ['games', 'Games', [['games', 'Lines'], ['def', 'Defense'], ['match', 'Matchups'], ['inj', 'Injuries'], ['steam', 'Line moves'], ['sim', 'Simulator']]], ['rec', 'Record', [['rec', 'Record'], ['tracker', 'Tracker'], ['bank', 'Bankroll'], ['clv', 'Closing lines'], ['grades', "Yesterday's grades"]]]];
+const GROUPS = [['top', 'Picks', [['top', 'Picks']]], ['cards', "Cow's Cards", [['cards', "Cow's Cards"]]], ['build', 'Parlay', [['build', 'Parlay']]], ['ask', 'Ask Cow', [['ask', 'Ask Cow']]],
+  ['pg', 'Players', [['pg', 'Search a player'], ['browse', 'Full board']]], ['games', 'Games', [['games', 'Lines'], ['def', 'Defense'], ['match', 'Matchups'], ['inj', 'Injuries'], ['steam', 'Line moves'], ['sim', 'Simulator']]], ['alerts', 'Alerts', [['alerts', 'Alerts']]], ['rec', 'Record', [['rec', 'Record'], ['tracker', 'Tracker'], ['bank', 'Bankroll'], ['clv', 'Closing lines'], ['grades', "Yesterday's grades"]]]];
 const subNav = () => { const g = GROUPS.find(x => x[2].some(k => k[0] === S.view)); return g && g[2].length > 1 ? `<div class="subnav">${g[2].map(([k, n]) => `<button class="${S.view === k ? 'on' : ''}" data-view="${k}">${n}</button>`).join('')}</div>` : ''; };
 function renderChrome() {
   $('#lgseg').innerHTML = [...(D.meta.leagues || []), ...(window.UCL_DATA ? ['ucl'] : [])].map(l => `<button class="${l === S.lg ? 'on' : ''}" data-lg="${esc(l)}">${l.toUpperCase()}</button>`).join('');
-  $('#nav').innerHTML = GROUPS.map(([first, n, keys]) => `<button class="${keys.some(k => k[0] === S.view) ? 'on' : ''}" data-view="${keys.some(k => k[0] === S.view) ? S.view : first}">${n}</button>`).join('');
+  $('#nav').innerHTML = GROUPS.map(([first, n, keys]) => { const badge = first === 'alerts' && typeof unseenAlerts === 'function' ? unseenAlerts().length : 0; return `<button class="${keys.some(k => k[0] === S.view) ? 'on' : ''}" data-view="${keys.some(k => k[0] === S.view) ? S.view : first}">${n}${badge ? ` <span class="navbadge">${badge}</span>` : ''}</button>`; }).join('');
   const m = D.meta;
   const st = m[S.lg + '_stats_through'];
   const notif = window.Notification && location.protocol !== 'file:' ? (Notification.permission === 'granted' ? '<br>alerts on' : '<br><a href="#" data-alerts>Enable late-news alerts</a>') : '';
@@ -498,3 +498,10 @@ setInterval(() => document.querySelectorAll('.agebadge[data-snap]').forEach(el =
 index(); seedAlerts(); watchCheck(true); render();
 const m0 = location.hash.match(/#\/p\/(.+)/);
 if (m0) { const id = decodeURIComponent(m0[1]), lg = id.split('-')[0]; if (D.lg[lg]) { S.lg = lg; render(); openDetail(id); } }
+
+/* Light/dark toggle, matching the Muse Space header (brand / Slip / Light). */
+(function(){try{const t=LS.get('cow_theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}
+const sync=()=>{const b=document.querySelector('#themebtn');if(b)b.textContent=document.documentElement.dataset.theme==='light'?'Dark':'Light';};
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-theme-toggle]');if(!b)return;
+const next=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=next;LS.set('cow_theme',next);sync();});
+sync();})();
