@@ -128,6 +128,14 @@
     if (mr) gates.push('minutes risk (' + mr + '): a flag here is a drop');
     if (!trig.passes) gates.push('trigger fail at ' + fmt(p.line) + (trig.play != null ? ' (playable ' + fmt(trig.play) + ')' : ''));
     if (m.odds != null && m.odds < -160 && edge < 0.04) gates.push('juice ' + m.odds + ' without +4 pts of edge to pay for it');
+    /* Injury-inflated minutes (Alejandro Dec 15, Champagnie): an under on a
+       starter whose team is missing 3+ rotation players can die on minutes
+       alone (30+), whatever recent production says. Flagged risk = drop. */
+    var matesOut = ((p.ctx && p.ctx.inj_notes) || []).join(' ');
+    var nOut = /Teammates out: (.+)/.test(matesOut) ? RegExp.$1.split(',').length : 0;
+    var pmx = p.pm || (p.ctx && p.ctx.pm);
+    if (side === 'under' && p.ctx && p.ctx.starter && nOut >= 3 && pmx && pmx.high >= 30)
+      gates.push('injury-inflated minutes risk: ' + nOut + ' teammates out, minutes could hit ' + fmt(pmx.high));
     if (p.status && p.status.s === 'Out') gates.push('listed Out');
     if (p.line < 2.5 && chips.some(function (c) { return c.id === 'F1' && c.pass === false; })) gates.push('tiny line without a real role');
     /* Dec 1 assist rule: floor of 4 in 8 of last 10, clear primary creator.
