@@ -8,6 +8,7 @@ import pandas as pd
 import requests
 
 OUT = Path(__file__).resolve().parent.parent / "ucl"
+OUT.mkdir(parents=True, exist_ok=True)
 H = {"User-Agent": "Mozilla/5.0"}
 B = "https://compstats.uefa.com/v1/"
 import datetime as _dt
