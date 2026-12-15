@@ -92,7 +92,7 @@ function tpPanel() {
   Worst price ${sel('price', TP.price, [[-10000, 'Any'], [-200, '−200 or better'], [-150, '−150 or better'], [-130, '−130 or better'], [100, 'Plus money']])}
   Edge over the book ${sel('edge', TP.edge, [[0, 'Any +'], [2, '2%+'], [4, '4%+'], [6, '6%+']])}
   Projection gap ${sel('gap', TP.gap, [[0, 'Any'], [10, '10%+'], [15, '15%+'], [20, '20%+']])}
-  Game ${sel('game', TP.game, [['all', 'All'], ...L().games.map(g => [String(g.id), `${g.away} @ ${g.home}`])])}
+  Game ${sel('game', TP.game, [['all', 'All'], ...upcomingGames(L()).map(g => [String(g.id), `${g.away} @ ${g.home}`])])}
   <label><input type="checkbox" data-tpsoft ${TP.soft ? 'checked' : ''}> Easy matchups only</label></div></details>
   ${tpIsDefault() ? '' : '<button class="chip" data-tpreset>Reset to recommended</button>'}</div></div>`;
 }
@@ -215,13 +215,13 @@ function viewPG() {
   const line = PG.line != null ? PG.line : (prop ? prop.line : 0);
   const sel = players.find(x => String(x.pid) === String(PG.pid));
   const seg = (k, opts) => `<span class="seg">${opts.map(([v, n]) => `<button class="chip ${String(PG[k]) === String(v) ? 'on' : ''}" data-pg="${k}" data-v="${v}">${n}</button>`).join('')}</span>`;
-  const teams = [...new Set(L().props.map(x => x.team))].sort();
+  const teams = [...new Set([...slateTeams(L()), ...L().props.map(x => x.team)])].sort();
   const roster = PG.team ? players.filter(x => x.team === PG.team) : [];
   let out = `<h1>Player graphs</h1><div class="sub">Start typing a name or team — matches appear as you type. Or browse by team. Green bars cleared the line on your side, red bars missed.</div>
   <div style="margin:10px 0;position:relative;max-width:420px"><input id="pgq" autocomplete="off" placeholder="Type a name or team…" value="${esc(PG.q || '')}" style="width:100%"><div id="pgres" class="pgres">${pgResults(PG.q || '')}</div></div>
   <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${teams.map(t => `<button class="chip ${PG.team === t ? 'on' : ''}" data-pgteam="${esc(t)}">${esc(t)}</button>`).join('')}</div>
   ${roster.length ? `<div class="panel" style="margin:8px 0"><h2>${esc(PG.team)}</h2><div style="display:flex;flex-wrap:wrap;gap:8px">${roster.map(x => `<button class="chip ${String(x.pid) === String(PG.pid) ? 'on' : ''}" data-pgpick="${esc(x.pid)}" style="display:flex;align-items:center;gap:6px">${avatar(x)}${esc(x.player)}</button>`).join('')}</div></div>` : ''}`;
-  if (!prop) return out + (roster.length ? '' : '<div class="empty">Pick a player or a team above.</div>');
+  if (!prop) return out + (roster.length ? '' : PG.team ? `<div class="empty">No published props for ${esc(PG.team)} on this slate — their lines were single-book/unverified and excluded. The game is still on the Games tab.</div>` : '<div class="empty">Pick a player or a team above.</div>');
   const r = pgChart(prop, line, PG.side, PG.n, PG.split), ch = pgChance(prop, line, PG.side);
   out += `<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px">${seg('stat', ps.map(x => [x.stat, x.label]))}${seg('n', [[5, 'L5'], [10, 'L10'], [15, 'L15'], [20, 'L20'], [99, 'All']])}${seg('split', [['all', 'All'], ['home', 'Home'], ['away', 'Away']])}${seg('side', [['over', 'Over'], ['under', 'Under']])}</div>
   <div class="panel"><div style="display:flex;align-items:center;gap:10px">${avatar(prop)}<div><b>${esc(prop.player)}</b> <span class="sub">${esc(prop.team)} ${prop.home ? 'vs' : '@'} ${esc(prop.opp)} tonight</span><div class="sub">${esc(prop.label)} line <input id="pgline" type="number" step="0.5" value="${line}" style="width:70px"> (posted ${num(prop.line)})</div></div></div>
@@ -312,7 +312,7 @@ function askTools() {
     {name: 'injuries', description: 'Injury feed entries for teams playing today. status "Uncertain" means the feed flag and its own report disagree.',
       inputSchema: {type: 'object', properties: {team: {type: 'string', description: 'team abbreviation; omit for all'}}},
       execute: i => Object.entries(L().injuries || {}).filter(([t]) => !i.team || t.toLowerCase() === String(i.team).toLowerCase()).flatMap(([t, v]) => v.map(e => ({team: t, name: e.name, status: e.status, out: e.out, note: e.note})))},
-    {name: 'slate', description: "Today's games with spread/total context when known.", inputSchema: {type: 'object', properties: {}}, execute: () => (L().games || []).map(g => ({game: `${g.away} @ ${g.home}`, start: g.start}))}
+    {name: 'slate', description: "Today's games with spread/total context when known.", inputSchema: {type: 'object', properties: {}}, execute: () => upcomingGames(L()).map(g => ({game: `${g.away} @ ${g.home}`, start: g.start}))}
   ];
 }
 let _sample;

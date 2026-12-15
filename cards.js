@@ -10,7 +10,7 @@ const SIDE_LABEL = {over: 'Over', under: 'Under'};
 function snapTime(lg) {
   const s = ((window.PROP_DATA || {}).meta || {})[lg + '_odds_snapshot'];
   if (!s) return '';
-  try { return new Date(s.replace(' ', 'T').replace(/(\+00:00)?$/, s.includes('Z') || s.includes('+') ? '' : 'Z')).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}); } catch (e) { return s; }
+  try { return new Date(s.replace(' ', 'T').replace(/(\+00:00)?$/, s.includes('Z') || s.includes('+') ? '' : 'Z')).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York'}) + ' ET'; } catch (e) { return s; }
 }
 
 function chips(m) {

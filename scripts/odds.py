@@ -205,7 +205,9 @@ def run(league):
 
     # which slate(s) to ask for
     if league == "nba":
-        slates = [{"date": (dt.date.today() + dt.timedelta(days=i)).strftime("%Y%m%d")} for i in range(DAYS_AHEAD + 1)]
+        from zoneinfo import ZoneInfo
+        et_today = dt.datetime.now(ZoneInfo("America/New_York")).date()  # slate dates are ET; runner-local UTC rolls over at 7 PM ET
+        slates = [{"date": (et_today + dt.timedelta(days=i)).strftime("%Y%m%d")} for i in range(DAYS_AHEAD + 1)]
     else:
         e = get(f"https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard") or {}
         wk, st = e.get("week", {}).get("number"), (e.get("season") or {}).get("type", 2)

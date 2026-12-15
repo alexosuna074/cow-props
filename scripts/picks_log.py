@@ -482,7 +482,20 @@ def grades_payload(df, day=None):
 
 
 def summarize():
+    # Anti-clobber: a cold Actions cache starts with no log; writing that
+    # empty summary over the shipped record.js would erase the graded
+    # history (the Dec 15 "0 logged / 0 graded" bug). Keep the richer file.
+    def _existing_total():
+        try:
+            import re
+            m = re.search(r'"total_logged":\s*(\d+)', OUT.read_text())
+            return int(m.group(1)) if m else 0
+        except Exception:
+            return 0
     if not LOG.exists():
+        if _existing_total():
+            print("record.js kept: no local log yet, shipped record is richer")
+            return
         data = {"empty": True}
     else:
         df = pd.read_csv(LOG, dtype={"pid": str})
@@ -500,6 +513,9 @@ def summarize():
                 "grade_errors": (json.loads(ERRORS.read_text()) if ERRORS.exists() else []), "recent": json.loads(pd.concat([picks.sort_values("graded_at").tail(40)]).fillna("").to_json(orient="records")),
                 "pending": json.loads(pend.fillna("").to_json(orient="records")),
                 "actuals": {r.id: (None if pd.isna(r.actual) else float(r.actual)) for r in gr.itertuples() if r.result in ("win", "loss", "push", "void")}}
+        if data["total_logged"] < _existing_total():
+            print(f"record.js kept: log has {data['total_logged']} rows, shipped record has {_existing_total()}; cache is still warming up")
+            return
     OUT.write_text("window.RECORD = " + json.dumps(data, separators=(",", ":")) + ";\n")
 
 

@@ -257,15 +257,37 @@ def slate_games(lg, games):
 
 def main(build_league):
     import props_filters as _PF
-    data = {"meta": {"generated": dt.datetime.now().isoformat(timespec="minutes"), "leagues": [], "house_rules": _PF.HOUSE_RULES}, "lg": {}}
+    from zoneinfo import ZoneInfo
+    ET = ZoneInfo("America/New_York")
+    # generated is ET with offset, never naive local/UTC: on GitHub runners
+    # local time is UTC, which made the freshness label lie by 5 hours.
+    data = {"meta": {"generated": dt.datetime.now(ET).isoformat(timespec="minutes"), "leagues": [], "house_rules": _PF.HOUSE_RULES}, "lg": {}}
     for lg in ("nba", "nfl"):
         res = build_league(lg)
         if not res:
             continue
+        # ONE consistent slate snapshot: games/props/game_lines/picks all
+        # derive from not-yet-started games only. A started game (e.g. a
+        # 10 PM ET tip still in the feed after midnight) must not drag the
+        # slate date back a day or appear in filters with zero props.
+        now_utc = dt.datetime.now(dt.timezone.utc)
+        def _upcoming(g):
+            try:
+                return dt.datetime.fromisoformat(str(g["start"]).replace("Z", "+00:00")) > now_utc
+            except Exception:
+                return False
+        res["games"] = sorted([g for g in res["games"] if _upcoming(g)], key=lambda g: g["start"])
+        live_ids = {g["id"] for g in res["games"]}
+        res["props"] = [p for p in res["props"] if p["game"] in live_ids]
         DISLIKED = {"steals", "blocks", "stocks"}   # H1: scanned, never recommended
         n_stl = sum(1 for p in res["props"] if p["stat"] in DISLIKED)
         res["props"] = [p for p in res["props"] if p["stat"] not in DISLIKED]
         scope = dict(res["scope"], published=len(res["props"]))
+        prop_games = {p["game"] for p in res["props"]}
+        scope["games_with_lines"] = len(prop_games)
+        scope["games_without_props"] = [f"{g['away']} @ {g['home']}" for g in res["games"] if g["id"] not in prop_games]
+        prop_teams = {p["team"] for p in res["props"]}
+        scope["teams_without_props"] = sorted({t for g in res["games"] for t in (g["away"], g["home"])} - prop_teams)
         if n_stl:
             scope["excluded"] = dict(scope["excluded"], **{"steals/blocks (house rule H1)": n_stl})
         assert scope["scanned"] == scope["published"] + sum(scope["excluded"].values()) + scope["unmatched_players"], f"scope does not reconcile: {scope}"
@@ -312,6 +334,9 @@ def main(build_league):
         data["meta"]["leagues"].append(lg)
         data["meta"][f"{lg}_odds_snapshot"] = snap
         data["meta"][f"{lg}_stats_through"] = res["stats_through"]
+        # slate date = ET calendar date of the earliest upcoming game,
+        # so after midnight it names the upcoming slate, not yesterday.
+        data["meta"][f"{lg}_slate_date"] = (dt.datetime.fromisoformat(str(res["games"][0]["start"]).replace("Z", "+00:00")).astimezone(ET).date().isoformat() if res["games"] else None)
         pids = {p["id"] for p in picks}
         data["lg"][lg] = {"scope": scope, "news": news, "zones": res["zones"], "dots": res["dots"], "pos_grid": res["pos_grid"], "props": res["props"], "games": res["games"], "injuries": res["inj"], "picks": [p["id"] for p in picks],
                           "parlays": build_parlays(picks, res["props"]), "consistency": cons, "game_lines": game_lines(res, lg),

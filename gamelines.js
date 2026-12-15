@@ -78,7 +78,7 @@ function glGame(g, lg, injuries) {
   return {g, spread, total, best: ranked[0] || null};
 }
 function glBoard(lg, league) {
-  return (league.game_lines || []).map(g => glGame(g, lg, league.injuries));
+  return (league.game_lines || []).filter(g => !g.start || Date.parse(g.start) > Date.now()).map(g => glGame(g, lg, league.injuries));
 }
 function glBestOfNight(board) {
   const all = board.flatMap(x => [x.spread, x.total].filter(Boolean).map(s => ({...s, game: x.g})));

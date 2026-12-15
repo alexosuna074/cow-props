@@ -107,7 +107,7 @@ jobs:
 
       - name: Verify the board still renders
         if: steps.gate.outputs.run == 'true'
-        run: node test-render.js && node test-cow-engine.js
+        run: node test-render.js && node test-cow-engine.js && node test-consistency.js
 
       - name: Commit fresh data (only if it changed)
         if: steps.gate.outputs.run == 'true'

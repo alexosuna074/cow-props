@@ -20,8 +20,8 @@ const hitCls = r => r == null ? '' : r >= .7 ? 'hg' : r >= .5 ? 'ha' : 'hr';
 const ratio = h => (h && h[1]) ? h[0] / h[1] : null;
 const hs = h => h ? `${h[0]}/${h[1]}` : '–';
 const fmtDate = d => { const s = String(d); return s.length === 8 ? `${+s.slice(4, 6)}/${+s.slice(6)}` : 'W' + s; };
-const fmtTime = iso => { try { return new Date(iso).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); } catch (e) { return ''; } };
-const fmtDay = iso => { try { return new Date(iso).toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'}); } catch (e) { return ''; } };
+const fmtTime = iso => { try { return new Date(iso).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York'}); } catch (e) { return ''; } };
+const fmtDay = iso => { try { return new Date(iso).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York'}); } catch (e) { return ''; } };
 
 function hitsAt(vals, line, side, n) {
   const v = n ? vals.slice(-n) : vals;

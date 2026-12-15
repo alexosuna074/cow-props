@@ -19,6 +19,13 @@ const saveBets = () => LS.set('cow_bets', JSON.stringify(BETS));
 const saveSlip = () => { LS.set('cow_slip', JSON.stringify(SLIP.legs)); LS.set('cow_stake', SLIP.stake); };
 const $ = s => document.querySelector(s);
 const L = () => D.lg[S.lg] || {props: [], games: [], picks: [], parlays: [], consistency: [], game_lines: [], injuries: {}};
+/* ONE consistent slate: every view derives from not-yet-started games.
+   A started game left in an older snapshot (10 PM ET tip viewed after
+   midnight) must not set the slate date, inflate the game count, or
+   appear in filters with zero props. */
+const upcomingGames = l => (l.games || []).filter(g => !g.start || Date.parse(g.start) > Date.now()).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+const slateTeams = l => [...new Set(upcomingGames(l).flatMap(g => [g.away, g.home]))].sort();
+const fmtET = iso => { try { const d = new Date(iso); return isNaN(d) ? String(iso || '') : d.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York'}) + ' ET'; } catch (e) { return String(iso || ''); } };
 
 function index() {
   for (const lg of Object.keys(D.lg)) {
@@ -65,7 +72,9 @@ function renderChrome() {
   const notif = window.Notification && location.protocol !== 'file:' ? (Notification.permission === 'granted' ? '<br>alerts on' : '<br><a href="#" data-alerts>Enable late-news alerts</a>') : '';
   const snapAge = m[S.lg + '_odds_snapshot'] ? (Date.now() - Date.parse(m[S.lg + '_odds_snapshot'])) / 60000 : null;
   const stale = snapAge != null && snapAge > 90 ? `<br><b style="color:var(--amber)">Stale lines (${snapAge > 1440 ? Math.round(snapAge / 1440) + 'd' : Math.round(snapAge / 60) + 'h'} old): re-check your book before trusting any grade.</b>` : '';
-  $('#fresh').innerHTML = `Lines <b>${esc(snapTime(S.lg) || '–')}</b><br>Stats through ${st ? esc(fmtDate(st)) : '–'} · built ${esc((m.generated || '').replace('T', ' '))}${stale}${notif}`;
+  const up = upcomingGames(L());
+  const slateStale = !up.length && (L().games || []).length ? '<br><b style="color:var(--amber)">Slate has already tipped — waiting on the next refresh for the upcoming slate.</b>' : '';
+  $('#fresh').innerHTML = `Lines <b>${esc(snapTime(S.lg) || '–')}</b><br>Stats through ${st ? esc(fmtDate(st)) : '–'} · built ${esc(fmtET(m.generated))}${stale}${slateStale}${notif}`;
 }
 
 function render() {
@@ -83,14 +92,15 @@ function render() {
 
 function sources() {
   const m = D.meta;
-  return `<b>Sources & timestamps.</b> Lines: Action Network aggregate of posted sportsbook prices (snapshot ${esc(snapTime(S.lg))}). Player/team stats: ESPN box scores${S.lg === 'nba' ? ', Basketball Reference (usage, assist rate, pace, ratings)' : ', nflverse'}, through ${esc(fmtDate(m[S.lg + '_stats_through']))}. Injuries: ESPN injury feed, fetched ${esc((m.generated || '').replace('T', ' '))}.
+  return `<b>Sources & timestamps.</b> Lines: Action Network aggregate of posted sportsbook prices (snapshot ${esc(snapTime(S.lg))}). Player/team stats: ESPN box scores${S.lg === 'nba' ? ', Basketball Reference (usage, assist rate, pace, ratings)' : ', nflverse'}, through ${esc(fmtDate(m[S.lg + '_stats_through']))}. Injuries: ESPN injury feed, fetched ${esc(fmtET(m.generated))}.
   Cow's model % is shrunk toward the market's no-vig price and edge claims are capped at +8 pts until calibration earns more. Not a guarantee. Simulated/estimated figures are labelled; prices shown are real posted prices. Parlay probabilities assume independence unless flagged. 21+. Gamble responsibly.`;
 }
 
 /* ---------------------------------------------------------------- top 5 */
 function viewTop() {
   const l = L(), tpc = tpIsDefault() ? null : tpPick(), picks = tpc ? tpc.picks : l.picks.map(P).filter(Boolean), nFull = picks.filter(p => recM(p).full).length;
-  const slate = l.games.length ? fmtDay(l.games.map(g => g.start).sort()[0]) : '';
+  const upGames = upcomingGames(l);
+  const slate = upGames.length ? fmtDay(upGames[0].start) : '';
   const byId = {}; l.props.forEach(p => byId[p.id] = p);
   const avgPass = picks.length ? Math.round(picks.reduce((a, p) => a + recM(p).passes / (recM(p).F.length + recM(p).H.length), 0) / picks.length * 100) : 0;
   const warn = !picks.length ? `<div class="warn">No leg clears Cow's bar on this slate. That is a valid answer: do not force a card. The watch list below is what is closest.</div>`
@@ -98,10 +108,10 @@ function viewTop() {
   const news = (l.news || []).slice(-8).reverse();
   const newsHtml = news.length ? `<div class="panel" style="margin-top:14px"><h2>Late news since earlier builds</h2>${news.map(n => `<div class="inj"><span class="s q">${esc(n.team)}</span><div><b>${esc(n.name)}</b> <span class="sub">${esc(n.from)} → ${esc(n.to)} · ${new Date(n.ts * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</span></div></div>`).join('')}<div class="sub" style="margin-top:6px">A returning teammate can kill a leg; an extra absence can help one. Re-check the cards below.</div></div>` : '';
   const sc = l.scope || {}, exc = Object.entries(sc.excluded || {}).map(([k, v]) => `${v} ${k}`).join(', ');
-  const scopeLine = `<div class="warn" style="border-color:var(--pasture)"><b>Scope:</b> ${sc.scanned ?? l.props.length} main-line props scanned, ${sc.published ?? l.props.length} published across ${sc.games_with_lines ?? l.games.length} games with lines${sc.games_on_slate != null ? ` (${sc.games_on_slate} games on the schedule)` : ''}.${(sc.games_without_lines || []).length ? ` <b>No lines posted yet:</b> ${esc(sc.games_without_lines.join(', '))}.` : ''} Excluded: ${exc || 'none'}${sc.steals_blocks_scanned_not_shown ? `; ${sc.steals_blocks_scanned_not_shown} steals/blocks props scanned and never shown` : ''}. Not every sportsbook is covered (DraftKings, PrizePicks and Underdog are not available to this app).</div>`;
+  const scopeLine = `<div class="warn" style="border-color:var(--pasture)"><b>Scope:</b> ${sc.scanned ?? l.props.length} main-line props scanned, ${sc.published ?? l.props.length} published across ${sc.games_with_lines ?? new Set(l.props.map(p => p.game)).size} of ${upGames.length} upcoming games${sc.games_on_slate != null ? ` (${sc.games_on_slate} games on the schedule)` : ''}.${(sc.games_without_lines || []).length ? ` <b>No lines posted yet:</b> ${esc(sc.games_without_lines.join(', '))}.` : ''}${(sc.teams_without_props || []).length ? ` <b>No published props:</b> ${esc(sc.teams_without_props.join(', '))} (their lines were single-book/unverified and excluded, not missing from the slate).` : ''} Excluded: ${exc || 'none'}${sc.steals_blocks_scanned_not_shown ? `; ${sc.steals_blocks_scanned_not_shown} steals/blocks props scanned and never shown` : ''}. Not every sportsbook is covered (DraftKings, PrizePicks and Underdog are not available to this app).</div>`;
   const det = (title, inner) => `<details class="panel" style="margin:8px 0" data-dk="${esc(title.split(' ')[0])}" ${DET_OPEN.has(title.split(' ')[0]) ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">${title}</summary>${inner}</details>`;
   const nInj = [...new Set(picks.flatMap(p => [p.team, p.opp]))].reduce((a, tm) => a + ((l.injuries || {})[tm] || []).filter(e => e.out || e.conflict).length, 0);
-  return `<h1>Cow's picks</h1><div class="sub">${esc(slate)} · ${l.games.length} games · best legs overall, no forced split. Tap a card to see why.</div>
+  return `<h1>Cow's picks</h1><div class="sub">${esc(slate)} · ${upGames.length} games · best legs overall, no forced split. Tap a card to see why.</div>
   ${tpToggles()}${tpc ? `<div class="sub" style="margin-bottom:6px">Your filters are on (${tpc.pool} picks match).</div>` : ''}${favSections(picks)}
   ${det(`Filters${tpc ? ' · active' : ''}`, tpPanel())}${det(`Injury watch · ${nInj} listed on these teams`, injWatch(picks) + newsHtml)}${det('About this slate', scopeLine + warn)}
   ${(l.cow_watch || []).length ? det('Watch list · closest to playable', `<div class="panel watchlist">${l.cow_watch.map(w => { const p = P(w.id); return p ? `<div class="leg" data-open="${esc(p.id)}"><span class="sidebadge ${p.side === 'over' ? 'o' : 'u'}">${p.side.toUpperCase()}</span><div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(w.why)} · ${esc(p.cow.trigger.text)}</s></div><b class="odds">${p.score}</b></div>` : ''; }).join('')}<div class="sub" style="margin-top:6px">One number or one news item away. Not carded until they clear the bar.</div></div>`) : ''}
@@ -135,7 +145,8 @@ function filtered() {
 }
 function viewBrowse() {
   const l = L(), rows = filtered(), show = rows.slice(0, S.limit);
-  const gopts = l.games.map(g => `<option value="${g.id}" ${String(g.id) === S.game ? 'selected' : ''}>${esc(g.away)} @ ${esc(g.home)} · ${fmtTime(g.start)}</option>`).join('');
+  const propGameIds = new Set(l.props.map(p => p.game));
+  const gopts = upcomingGames(l).map(g => `<option value="${g.id}" ${String(g.id) === S.game ? 'selected' : ''}>${esc(g.away)} @ ${esc(g.home)} · ${fmtTime(g.start)}${propGameIds.has(g.id) ? '' : ' · no published props'}</option>`).join('');
   const sopts = [['game', 'Game order (first to last tip)'], ['ev', 'Best EV'], ['p', 'Model %'], ['edge', 'Edge vs price'], ['l10', 'Last-10 hit rate'], ['gap', 'Projection gap'], ['line', 'Highest line'], ['player', 'Player A–Z']].map(([k, n]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${n}</option>`).join('');
   return `<h1>All props</h1><div class="sub">Every main-line prop with a posted price (${l.props.length}). Search any player in the bar above, or filter here. Click a row for the full breakdown.</div>
   <div class="filters"><input id="bq" type="search" placeholder="Filter by player or team…" value="${esc(S.q)}" style="padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);width:220px">
@@ -211,7 +222,7 @@ function viewGames() {
 }
 
 function viewDef() {
-  const l = L(), teams = [...new Set(l.games.flatMap(g => [g.away, g.home]))].sort(), all = Object.keys(l.pos_grid || {}).sort();
+  const l = L(), teams = slateTeams(l), all = Object.keys(l.pos_grid || {}).sort();
   if (!S.team || !all.includes(S.team)) S.team = teams[0] || all[0];
   const t = S.team, mk = ['points', 'pra'];
   return `<h1>Team defense</h1><div class="sub">How a team defends every position for every stat (30th = softest, best to attack) and, for NBA, every shot zone. Pick a team.</div>
@@ -309,7 +320,7 @@ function viewRec() {
 }
 
 function viewInj() {
-  const l = L(), teams = [...new Set(l.games.flatMap(g => [g.away, g.home]))];
+  const l = L(), teams = slateTeams(l);
   const status = e => `<span class="s ${e.out ? '' : 'q'}">${esc(e.status.toUpperCase())}</span>`;
   return `<h1>Injuries</h1><div class="sub">ESPN injury feed for teams playing today. Check this again right before tip — a returning teammate can kill a leg, and an absence only helps if the player actually absorbs the role.</div>
   <div class="grid2" style="margin-top:16px">${teams.map(t => { const list = (l.injuries[t] || []); return `<div class="panel"><h2>${logo(t)}${esc(t)}</h2>${list.map(e => `<div class="inj">${status(e)}<div><b>${esc(e.name)}</b> <span class="sub">${esc(e.type || '')}</span><div class="sub">${esc(e.note)}</div></div></div>`).join('') || '<div class="sub">No injuries listed.</div>'}</div>`; }).join('')}</div>`;
