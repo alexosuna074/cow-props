@@ -12,6 +12,7 @@ import pandas as pd
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent / "nba"
+ROOT.mkdir(parents=True, exist_ok=True)
 H = {"User-Agent": "Mozilla/5.0"}
 import datetime as _dt
 _T = _dt.date.today()
