@@ -89,6 +89,7 @@ function viewCowCards() {
   return `<h1>${cowMark(30)}Cow's Cards</h1>
   <div class="sub">Chosen the exact way Cow picks in chat: super-deep scan of every player and market (steals/blocks scanned, never carded), Dec 1 parameters in order, matchup ranked on every leg as a flag not a veto, flagged or minutes risk is a drop, weakest leg named. ${esc(cards.scope.note)} Scanned ${cards.scope.scanned}, ${cards.scope.eligible} clear the bar. Living cards: rebuilt on every 15-minute refresh, locked at tip.</div>
   ${banner}
+  ${sweatPanel()}
   ${ccCard(cards.best)}
   ${cards.windows.map(ccCard).join('')}
   <h2 class="ccsec">Per game</h2>
@@ -108,3 +109,36 @@ document.addEventListener('click', e => {
   });
   saveSlip(); renderSlip(); b.textContent = 'Added to slip ✓';
 });
+
+/* Live sweat: ESPN public scoreboard, client-side. Static site has no
+   server, so scores poll from the visitor's browser every 60s while the
+   tab is open; if ESPN refuses, say so instead of showing stale scores. */
+function sweatPanel() {
+  if (S.lg === 'ucl') return '';
+  const started = (L().games || []).some(g => g.start && Date.parse(g.start) <= Date.now());
+  if (!started) return '';
+  setTimeout(loadSweat, 50);
+  return `<section class="panel sweat" id="sweat"><h2>Live sweat</h2><div class="sub" id="sweatbody">Loading live scores…</div></section>`;
+}
+async function loadSweat() {
+  const el = document.getElementById('sweatbody'); if (!el) return;
+  const path = S.lg === 'nfl' ? 'football/nfl' : 'basketball/nba';
+  try {
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard`);
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    const mine = new Set((L().games || []).flatMap(g => [g.away, g.home]));
+    const rows = (j.events || []).map(e => {
+      const c = (e.competitions || [])[0] || {}, cs = c.competitors || [];
+      const ab = cs.map(x => x.team && x.team.abbreviation);
+      if (!ab.some(a => mine.has(a))) return '';
+      const score = cs.map(x => `${x.team.abbreviation} ${x.score}`).join(' · ');
+      const st = (e.status && e.status.type && (e.status.type.shortDetail || e.status.type.description)) || '';
+      return `<div class="sweatrow"><b>${esc(score)}</b><span class="sub">${esc(st)}</span></div>`;
+    }).filter(Boolean).join('');
+    el.innerHTML = rows || 'No live games for this slate right now.';
+    if (!window.__sweatTimer) window.__sweatTimer = setInterval(() => { if (!document.hidden && document.getElementById('sweatbody')) loadSweat(); }, 60000);
+  } catch (e) {
+    el.textContent = 'Live scores unavailable from ESPN right now — cards above are locked at tip; grades land from final box scores.';
+  }
+}
