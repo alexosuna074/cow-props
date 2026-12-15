@@ -15,6 +15,23 @@ import pandas as pd
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def ensure_out(league):
+    """Create the gitignored working dir and seed missing files from samples/.
+
+    On GitHub Actions the working dirs live only in cache; a cold cache used
+    to crash collect with 'Cannot save file into a non-existent directory'.
+    """
+    import shutil
+    out = ROOT / league
+    out.mkdir(parents=True, exist_ok=True)
+    seed = ROOT / "samples" / league
+    if seed.is_dir():
+        for f in seed.iterdir():
+            if f.is_file() and not (out / f.name).exists():
+                shutil.copy2(f, out / f.name)
+    return out
 H = {"User-Agent": "Mozilla/5.0"}
 S = requests.Session()
 S.headers.update(H)
@@ -126,7 +143,7 @@ def espn_events(sport, league, start, end):
 
 # ----------------------------------------------------------------------- NBA
 def nba():
-    out = ROOT / "nba"
+    out = ensure_out("nba")
     print("NBA: season player stats ...")
     pl = espn_athlete_table("basketball", "nba")
     pl.to_csv(out / "players_season.csv", index=False)
@@ -271,7 +288,7 @@ def nfl_csv(tag, name):
 
 
 def nfl():
-    out = ROOT / "nfl"
+    out = ensure_out("nfl")
     yr = TODAY.year if TODAY.month >= 8 else TODAY.year - 1
     print("NFL: nflverse downloads for", yr)
     files = {
@@ -366,7 +383,7 @@ def pos_group(ab):
 
 
 def ucl():
-    out = ROOT / "ucl"
+    out = ensure_out("ucl")
     start = dt.date(TODAY.year if TODAY.month >= 7 else TODAY.year - 1, 7, 1)
     print("UCL: scanning scoreboard", start, "->", TODAY)
     evs = espn_events("soccer", "uefa.champions", start, TODAY)
