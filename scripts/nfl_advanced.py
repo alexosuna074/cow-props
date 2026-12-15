@@ -10,6 +10,7 @@ import pandas as pd
 import requests
 
 OUT = Path(__file__).resolve().parent.parent / "nfl"
+OUT.mkdir(parents=True, exist_ok=True)
 import datetime as _dt
 _T = _dt.date.today()
 YEAR = _T.year if _T.month >= 8 else _T.year - 1
