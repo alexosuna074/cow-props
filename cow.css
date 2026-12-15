@@ -1,0 +1,104 @@
+/* Cow Props theme: dark midnight navy gradient + Midnight Barn amber
+   (synced 2026-12-15 to the hosted Cow Props space). Loaded after
+   styles.css; strategic cows only (header mascot, Ask Cow, best of the
+   night, empty states), SVG, no emoji. */
+:root{
+  --bg:#05080F; --panel:#0E1626; --panel2:#12203C; --line:#22345A;
+  --text:#F5EFE0; --muted:#B9C2D4; --dim:#8494B0;
+  --green:#2ee66b; --green-d:#0b3d24; --red:#ff6b5e; --red-d:#33121a;
+  --amber:#E8A33D; --amber2:#F0B24A; --crim:#E8A33D; --blue:#8FB4E8;
+  --pink:#ff8a7a; --cyan:#8FB4E8;
+  --pasture:#E8A33D; /* legacy alias used by app.js inline styles */
+}
+html,body{background-color:var(--bg);
+  background-image:linear-gradient(180deg,#05080F 0%,#0B1220 45%,#12203C 130%);
+  background-repeat:no-repeat;background-attachment:fixed}
+.topbar{background:rgba(5,8,15,.9);border-bottom:1px solid var(--line)}
+.brand span{color:var(--text)}
+.brand i{background:linear-gradient(160deg,#12203C,#0B1220);border:1px solid #E8A33D88;
+  box-shadow:0 0 14px #E8A33D44;width:34px;height:34px;border-radius:10px;display:grid;place-items:center}
+.brand i svg{display:block}
+.card,.panel{background:linear-gradient(180deg,#101B30,#0E1626);border:1px solid var(--line)}
+.chip.on,.seg button.on,.nav button.on,.subnav button.on{background:var(--amber);color:#1a1204;border-color:var(--amber);font-weight:800}
+button.chip.on{box-shadow:0 0 12px #E8A33D55}
+
+/* Slip button lives in the header (never floats over cards / bottom nav) */
+.top-in .slipbtn{position:static;flex:none;padding:10px 16px;border-radius:99px;
+  background:linear-gradient(90deg,#E8A33D,#F0B24A);color:#1a1204;font-weight:800;
+  box-shadow:0 0 14px #E8A33D55;white-space:nowrap}
+.slipwrap{bottom:auto;top:calc(64px + env(safe-area-inset-top))}
+
+/* Hero pick cards: photo, filters badge, #rank · score */
+.card .hero{background:radial-gradient(circle at 50% 30%,#1d3468,#0B1220 72%)}
+.hero img{height:190px;max-width:82%;object-fit:contain;object-position:bottom center;filter:drop-shadow(0 8px 14px #0008)}
+.hero .ini{background:#16233D;color:var(--text)}
+.rankno{position:absolute;top:12px;right:14px;font-family:var(--mono);font-size:12px;font-weight:800;
+  background:#05080Fcc;border:1px solid #E8A33D88;color:var(--amber2);padding:4px 10px;border-radius:99px;opacity:1}
+.badge.ok{background:var(--green);color:#04150a;box-shadow:0 0 12px #2ee66b66}
+.badge.miss{background:#16233D;color:var(--text);border:1px solid var(--amber)}
+.card.ok{background:linear-gradient(180deg,#101B30,#0B1220);border-color:#E8A33D55}
+.card.ok.full{border-color:var(--amber);box-shadow:0 0 22px #E8A33D44}
+.card.ok .ctitle em{color:var(--green)}
+.card.ok .ctitle em.under{color:#ff8a7a}
+.card.ok .big{color:var(--amber2);text-shadow:0 0 22px #E8A33D55}
+.card.ok .big.under{color:#ff8a7a;text-shadow:0 0 28px #E8A33D88}
+
+/* Shot map: green = soft zone, red/pink = tough zone (30th = softest) */
+.pgrid td.gs{background:#0b3d24;color:#2ee66b}
+.pgrid td.gt{background:#3d1220;color:#ff8a7a}
+.zempty{margin:8px auto;padding:10px 12px;max-width:440px;border:1px dashed var(--line);
+  border-radius:12px;color:var(--muted);font-size:12.5px;line-height:1.5;text-align:center}
+.zlist{margin-top:8px;text-align:left}
+.zrow{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12.5px;border-top:1px solid var(--line)}
+.zrow span{width:10px;height:10px;border-radius:3px;flex:none}
+.zrow b{width:86px;flex:none}
+.zrow em{flex:1;font-style:normal;opacity:.75;font-size:11.5px}
+.zrow i{font-style:normal;font-weight:800;white-space:nowrap}
+
+/* Cow verdict block on every card */
+.cowbox{margin:14px 0 0;padding:14px;border-radius:16px;text-align:left;
+  background:linear-gradient(180deg,#E8A33D12,#12203C55);border:1px solid #E8A33D55}
+.cowbox .mono{color:var(--amber2)}
+.cowreason{font-size:14px;line-height:1.55;margin:6px 0}
+.cowrow{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.cowpill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:700;border:1px solid var(--line);background:var(--panel2)}
+.cowpill.helps{color:#2ee66b;border-color:#0f7a70}
+.cowpill.fights{color:#ff8a7a;border-color:#8a3a3a}
+.cowpill.neutral{color:var(--muted)}
+.cowpill.trig{color:var(--amber);border-color:#8a6420}
+.cowrisk{font-size:13px;color:var(--muted);line-height:1.5}
+.cowrisk b{color:var(--text)}
+.watchlist .leg{cursor:pointer}
+.stalebar{border-color:var(--amber)!important;background:#33280a!important;color:#ffe08a!important}
+
+a{color:var(--amber2)}
+button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* Phone width: header wraps cleanly, slip stays in flow, nothing overlaps */
+@media(max-width:600px){
+  .top-in{flex-wrap:wrap;gap:8px}
+  .top-in .slipbtn{margin-left:auto;padding:9px 14px}
+  .search{flex:1 1 100%;order:3;min-width:0}
+  .fresh{flex:1 1 100%;order:4;text-align:left}
+  .slipwrap{top:auto;bottom:calc(128px + env(safe-area-inset-bottom));left:8px;right:8px;width:auto}
+  .hero .rankno{font-size:10.5px;max-width:44%;text-align:right}
+}
+
+
+/* Strategic cows: header mascot, Ask Cow, best of the night, empty states */
+.cowmark{display:inline-grid;place-items:center;vertical-align:-6px;margin-right:6px}
+.cowmark svg{display:block}
+.empty .cowmark{display:grid;margin:0 auto 8px}
+.bestnight{border:1px solid var(--amber);box-shadow:0 0 20px #E8A33D33;
+  background:linear-gradient(180deg,#16233D,#0E1626)}
+.bestnight h2{color:var(--amber2)}
+/* Spread + over/under filter */
+.gfchips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.glrow{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.glrow .pick{font-weight:800}
+.glrow .why{color:var(--muted);font-size:13px;line-height:1.5}
+.lean{font-family:var(--mono);font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.lean.strong{background:var(--amber);color:#1a1204}
+.lean.lean2{background:#22345A;color:var(--amber2);border:1px solid #E8A33D66}
+.lean.pass{background:#16233D;color:var(--dim);border:1px solid var(--line)}

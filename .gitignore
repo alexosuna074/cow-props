@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+logs/
+site_deploy/
+site_remote.txt
+.DS_Store
+# pipeline working data (restored from Actions cache, never committed)
+nba/
+nfl/
+ucl/
+odds/
+picks/
+.bak_*/
+last_update.txt
+last_odds_update.txt

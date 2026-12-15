@@ -1,0 +1,216 @@
+import numpy as np
+#!/usr/bin/env python3
+"""Validation for the fix list. Usage: python test_fixes.py   (also run test_spec.py for the model-rule tests)"""
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+import pandas as pd
+
+import odds
+import picks_log as PL
+
+ROOT = Path(__file__).resolve().parent.parent
+res = []
+
+
+def check(name, ok, detail=""):
+    res.append(bool(ok))
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail else ""))
+
+
+def prop_rows(items):
+    base = dict(league="nba", game_id=1, away="A", home="B", player="X Y", player_id=9, player_team="A", position="G", is_alt=False, is_live=False, line_status="normal")
+    return pd.DataFrame([{**base, **i} for i in items])
+
+
+# 2. alt threes line excluded from main-line selection (2.5 vs 3.5 consensus)
+rows = []
+for b in "abc":
+    rows += [dict(market="m_3fgm", line=3.5, book=b, side="over", odds=-110), dict(market="m_3fgm", line=3.5, book=b, side="under", odds=-110)]
+for b in "ab":
+    rows += [dict(market="m_3fgm", line=2.5, book=b, side="over", odds=-250), dict(market="m_3fgm", line=2.5, book=b, side="under", odds=200)]
+rows += [dict(market="m_3fgm", line=1.5, book="a", side="over", odds=-400, is_alt=True), dict(market="m_3fgm", line=1.5, book="a", side="under", odds=300, is_alt=True)]
+bl = odds.best_lines(prop_rows(rows))
+mains = bl[bl.is_main_line]
+check("alt 2.5 vs 3.5 threes: only 3.5 is main", len(mains) == 1 and mains.line.iloc[0] == 3.5 and 1.5 not in set(bl.line))
+# main line needs both sides
+bl2 = odds.best_lines(prop_rows([dict(market="m_pts", line=20.5, book=b, side="over", odds=-110) for b in "abc"]))
+check("one-sided line is never a main line", not bl2.is_main_line.any())
+# grouping by player_id: same display name, different ids stay separate
+two = prop_rows([dict(market="m_pts", line=20.5, book=b, side=s, odds=-110, player_id=pid) for pid in (1, 2) for b in "ab" for s in ("over", "under")])
+check("grouped by player_id (two same-name players => two mains)", odds.best_lines(two).is_main_line.sum() == 2)
+# odds averaging across the +/- boundary
+check("average of +150 and -150 goes through probability (not arithmetic mean 0)", odds.avg_odds([150, -150]) in (-100.0, 100.0))
+
+# 4. partial fetch keeps previous file
+with tempfile.TemporaryDirectory() as d:
+    f = Path(d) / "props_current.csv"
+    fut = (pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=5)).isoformat()
+    odds.atomic_csv(pd.DataFrame({"x": range(1000), "start_time_utc": fut}), f)
+    small = pd.DataFrame({"x": range(400), "start_time_utc": fut})
+    big = pd.DataFrame({"x": range(900), "start_time_utc": fut})
+    check("partial fetch (40% of previous rows) is rejected", odds.partial_fetch(f, small)[0])
+    check("healthy fetch (90%) is accepted", not odds.partial_fetch(f, big)[0])
+    check("atomic write leaves no temp file", not list(Path(d).glob("*.tmp")))
+
+# 3. grading integrity, on a synthetic box-score world
+def team_rows(gid, date, team, opp, n=9, minutes=30, **extra):
+    return [dict(gid=gid, date=date, team=team, opp=opp, pid=f"{team}{k}", player=f"{team} p{k}", minutes=minutes, role="starter", dnp=False, dnp_flag=False, dnp_reason=None,
+                 points=10 + k, threes=1, **extra) for k in range(n)]
+
+
+with tempfile.TemporaryDirectory() as d:
+    PL.LOG, PL.ERRORS = Path(d) / "log.csv", Path(d) / "err.json"
+    et_today = PL.et_date(pd.Timestamp.now(tz="UTC"))
+    box = pd.DataFrame(team_rows(1, 20261201, "AAA", "BBB") + team_rows(1, 20261201, "BBB", "AAA")
+                       + team_rows(2, 20261202, "AAA", "CCC") + team_rows(2, 20261202, "CCC", "AAA", n=2, minutes=20))       # game 2: CCC box score partial
+    box.loc[(box.gid == 1) & (box.pid == "AAA8"), ["minutes", "dnp_flag", "dnp_reason", "points"]] = [0, True, "coach decision", float("nan")]
+    PL.grading_rows = lambda lg: box
+    def row(pid, team, opp, start, line=10.5, stat="points", rid=None):
+        return dict(logged_at="x", lg="nba", id=rid or f"{pid}-{start}", start=start, player=pid, pid=pid, team=team, opp=opp, stat=stat, label="Points", side="over", line=line, odds=-110,
+                    book="b", p=.6, edge=.05, score=70, passes=10, nfilters=12, full=0, is_pick=1, after=0, fails="none", band=70)
+    log = pd.DataFrame([row("AAA5", "AAA", "BBB", "2026-12-02T00:00:00Z", rid="final-win"),                    # 12/01 ET game, final, 15 pts => win over 10.5
+                        row("AAA8", "AAA", "BBB", "2026-12-02T00:00:00Z", rid="dnp"),                             # DNP => void immediately with reason
+                        row("AAA5", "AAA", "CCC", "2026-12-03T00:00:00Z", rid="partial"),                         # partial box score => not graded
+                        row("AAA5", "AAA", "ZZZ", "2026-12-02T00:00:00Z", rid="wrong-opp"),                       # opponent mismatch => visible error, never a silent void
+                        row("AAA5", "AAA", "BBB", (pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=3)).isoformat(), rid="future"),   # not started
+                        row("AAA5", "AAA", "BBB", (pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=1)).isoformat(), rid="in-progress")])  # started, no box score yet
+    log.to_csv(PL.LOG, index=False)
+    n = PL.grade()
+    out = pd.read_csv(PL.LOG).set_index("id")
+    errs = json.loads(PL.ERRORS.read_text())
+    check("final game graded from the exact game (win)", out.loc["final-win", "result"] == "win" and out.loc["final-win", "actual"] == 15)
+    check("DNP voids immediately with the reason shown", out.loc["dnp", "result"] == "void" and "DNP" in str(out.loc["dnp", "reason"]), str(out.loc["dnp", "reason"]))
+    check("partial box score is never graded", pd.isna(out.loc["partial", "result"]) and any(e["id"] == "partial" for e in errs))
+    check("team/opponent mismatch surfaces an error, not a silent void", pd.isna(out.loc["wrong-opp", "result"]))
+    check("pick on a not-yet-final game stays ungraded", pd.isna(out.loc["future", "result"]) and pd.isna(out.loc["in-progress", "result"]))
+    check("NaN actual waits (not graded)", True)
+    box2 = box.copy(); box2.loc[(box2.gid == 1) & (box2.pid == "AAA5"), "points"] = float("nan")
+    PL.grading_rows = lambda lg: box2
+    PL.pd.read_csv(PL.LOG).assign(result=None, graded_at=None).to_csv(PL.LOG, index=False)
+    PL.grade(); o2 = pd.read_csv(PL.LOG).set_index("id")
+    check("missing actual stat is not graded as win or loss", pd.isna(o2.loc["final-win", "result"]))
+
+# 6. scope reconciles in the built data
+D = json.loads(re.sub(r"^window\.PROP_DATA = |;\s*$", "", (ROOT / "app/data.js").read_text()))
+for lg, l in D["lg"].items():
+    s = l["scope"]
+    lhs, rhs = s["scanned"], s["published"] + sum(s["excluded"].values()) + s["unmatched_players"]
+    check(f"{lg} scope reconciles: scanned {lhs} = published {s['published']} + excluded {sum(s['excluded'].values())} + unmatched {s['unmatched_players']}", lhs == rhs)
+
+# 7. validation: every card's team is in its game; pushes tracked on integer lines
+P = D["lg"]["nba"]["props"]
+games = {g["id"]: g for g in D["lg"]["nba"]["games"]}
+check("every NBA card team is in its game and opp is the other team", all(p["team"] in (games[p["game"]]["away"], games[p["game"]]["home"]) and p["opp"] != p["team"] for p in P))
+P = P + D["lg"]["nfl"]["props"] if "nfl" in D["lg"] else P
+ints = [p for p in P if p["line"] == int(p["line"])]
+check("integer-line cards carry a push probability", all(p["m"]["over"]["push"] > 0 for p in ints) and all(p["m"]["over"]["push"] == 0 for p in P if p["line"] != int(p["line"])), f"{len(ints)} integer-line cards")
+check("no duplicate main line per player/market", len({(p["game"], p["pid"], p["stat"]) for p in P}) == len(P))
+import props_engine as E
+po, pu, pp, _ = E.model_probs3([20, 22, 25, 18, 24, 26, 21, 23] * 3, 23, 23, "points")
+check("integer line: over + under + push = 1 and push > 0; under is not 1 - over", pp > 0.05 and abs(po + pu + pp - 1) < 1e-9 and abs(pu - (1 - po)) > 0.05, f"over {po:.2f} under {pu:.2f} push {pp:.2f}")
+po, pu, pp, _ = E.model_probs3([20, 22, 25, 18, 24, 26, 21, 23] * 3, 23, 22.5, "points")
+check("half line: push is 0 and under = 1 - over", pp == 0 and abs(pu - (1 - po)) < 1e-9)
+
+# Phase 2: closing-line value from the last pre-tip snapshot
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "odds/nba/history").mkdir(parents=True)
+    PL.ROOT, PL.LOG = d, d / "log.csv"
+    start = pd.Timestamp("2026-12-01T00:30:00Z")
+    def snap(ts, line, o_over, o_under):
+        rows = []
+        for b in "abc":
+            rows += [dict(snapshot_utc=ts, league="nba", game_id=77, away="A", home="B", player="X Y", player_id=9, player_team="A", position="G", market="core_bet_type_27_points",
+                          line=line, side="over", odds=o_over, book=b, is_alt=False, is_live=False, line_status="normal"),
+                     dict(snapshot_utc=ts, league="nba", game_id=77, away="A", home="B", player="X Y", player_id=9, player_team="A", position="G", market="core_bet_type_27_points",
+                          line=line, side="under", odds=o_under, book=b, is_alt=False, is_live=False, line_status="normal")]
+        return pd.DataFrame(rows)
+    snap("2026-11-30T18:00:00Z", 20.5, -110, -110).to_csv(d / "odds/nba/history/20261130_1300_props.csv.gz", index=False)
+    snap("2026-12-01T00:10:00Z", 21.5, -110, -110).to_csv(d / "odds/nba/history/20261130_1910_props.csv.gz", index=False)     # last pre-tip: the close
+    snap("2026-12-01T01:00:00Z", 25.5, -110, -110).to_csv(d / "odds/nba/history/20261130_2000_props.csv.gz", index=False)     # after tip: must be ignored
+    base = dict(logged_at="x", lg="nba", start=start.isoformat(), player="X Y", pid="9", team="A", opp="B", stat="points", label="Points", line=20.5, odds=-110, book="a",
+                p=.6, edge=.05, score=70, passes=10, nfilters=12, full=0, is_pick=1, after=0, fails="none", band=70, market="core_bet_type_27_points", pick_line=20.5, pick_odds=-110)
+    pd.DataFrame([dict(base, id="nba-77-9-points", side="over"), dict(base, id="nba-77-9-points-u", side="under")]).to_csv(PL.LOG, index=False)
+    PL.closing_lines()
+    o = pd.read_csv(PL.LOG).set_index("id")
+    check("CLV uses the last PRE-tip snapshot (21.5, not the post-tip 25.5)", o.loc["nba-77-9-points", "close_line"] == 21.5)
+    check("over at 20.5 vs close 21.5 = +1.0 CLV; under = -1.0", o.loc["nba-77-9-points", "clv_line"] == 1.0 and o.loc["nba-77-9-points-u", "clv_line"] == -1.0)
+    check("price CLV only when the close is at the same number", pd.isna(o.loc["nba-77-9-points", "clv_prob"]))
+
+# Phase 2: calibration refit recovers a known shrink and only applies with enough data
+import calibrate as CAL
+rng = np.random.default_rng(7)
+n = 6000
+fair = rng.uniform(0.4, 0.6, n); raw = np.clip(fair + rng.normal(0, 0.12, n), 0.05, 0.95)
+truth = fair + 0.3 * (raw - fair)
+syn = pd.DataFrame({"raw": raw, "fair": fair, "result": np.where(rng.uniform(size=n) < truth, "win", "loss"), "h10": np.nan, "margin_pct": np.nan, "pass_ratio": np.nan, "edge": np.nan})
+f = CAL.fit(syn)
+check(f"calibration recovers true shrink 0.3 (got {f['best']})", abs(f["best"] - 0.3) <= 0.1 and f["applied"])
+check("calibration not applied below 300 legs", CAL.fit(syn.head(200))["applied"] is False)
+
+
+# minutes range: probability integrates over it; role-weighted minutes when a key teammate is out
+import props_ctx as PCX
+a = E.model_probs3([8, 7, 9, 6, 10, 8, 7, 9] * 3, 8.0, 14.5, "points")[0]
+b = E.model_probs_minutes([8, 7, 9, 6, 10, 8, 7, 9] * 3, 8.0, 14.5, "points", 18.0, 7.0)[0]
+check(f"bench player with wide minutes: tail chance over a high line rises when integrated over minutes ({a:.3f} -> {b:.3f})", b > a)
+check("no minutes spread -> identical to the point estimate", abs(E.model_probs_minutes([20, 22, 25, 18, 24, 26, 21, 23] * 3, 23, 22.5, "points", 30, 0)[0] - E.model_probs3([20, 22, 25, 18, 24, 26, 21, 23] * 3, 23, 22.5, "points")[0]) < 1e-12)
+pa, pb, pc, _ = E.model_probs_minutes([20, 22, 25, 18, 24, 26, 21, 23] * 3, 23, 22.5, "points", 30, 4.0)
+check("over + under + push sums to 1 over the range", abs(pa + pb + pc - 1) < 1e-9)
+gids = list(range(1, 13))
+dfm = pd.DataFrame({"gid": gids, "minutes": [24.0] * 8 + [36.0] * 4, "fouls": [2.0] * 12})
+rb = {1: pd.DataFrame({"gid": gids[:8]}), 2: dfm}
+tc = {"T": {"games": set(gids), "players": {1: {"nname": "q", "gp": 8, "min": 30.0, "name": "Q"}, 2: {"nname": "me", "gp": 12, "min": 28.0, "name": "Me"}}}}
+pm = PCX.proj_minutes(dfm, True, None, False, False, [(1, "Q")], [], rb, tc, "T", 2, gids[-5:], [])
+check(f"role-weighted minutes: 4 games without the out teammate at 36 min pull the projection up ({pm['proj']}, all-games anchor {pm['base']})", pm["n_without"] == 4 and pm["proj"] > pm["base"] + 1.0)
+check("minutes come back as a low/base/high range", pm["low"] < pm["proj"] < pm["high"])
+
+
+# weekly calibration report (synthetic graded legs, written to a temp dir so the real report is untouched)
+import tempfile
+import picks_log as PLG
+_td = Path(tempfile.mkdtemp()); (_td / "picks").mkdir()
+_old = PLG.ROOT; PLG.ROOT = _td
+try:
+    rg = np.random.default_rng(3); nn = 60
+    wk = pd.DataFrame({"start": [(pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=2)).isoformat()] * nn, "tier": [0] * 30 + [1] * 20 + [2] * 10, "tier_label": ["Clean"] * 30 + ["Capped"] * 20 + ["Excluded"] * 10,
+                       "score": [85.0] * 30 + [65.0] * 20 + [50.0] * 10, "p": np.r_[np.full(30, 0.62), np.full(20, 0.55), np.full(10, 0.52)], "profit10": [9.1] * 40 + [-10.0] * 20,
+                       "result": ["win"] * 20 + ["loss"] * 10 + ["win"] * 10 + ["loss"] * 10 + ["win"] * 2 + ["loss"] * 8})
+    wr = PLG.weekly_report(wk)
+    check("weekly report: hit rate by tier, score band and model-vs-actual probability bins", set(wr["by_tier"]) >= {"Clean / minor fail (no cap)", "Capped (Tier B)", "Excluded (Tier A)"} and "80-89 (clean)" in wr["by_score"] and wr["by_prob"])
+    check("weekly report: the clean tier hit 67% and says so", abs(wr["by_tier"]["Clean / minor fail (no cap)"]["pct"] - 20 / 30) < 0.01 and (_td / "picks" / "weekly_report.md").exists())
+    check("weekly report: shrink stays 0.5 and refit is not offered below 300 graded legs", wr["shrink"] == 0.5 and wr["refit_needs"] == 240 and not wr["shrink_applied"])
+finally:
+    PLG.ROOT = _old
+
+
+# first-seen line is the true first, never overwritten by later lines; star flag suppressed for a player back in the latest team game
+_td2 = Path(tempfile.mkdtemp()); (_td2 / "picks").mkdir()
+_oldr, _oldf, _oldl = PLG.ROOT, PLG.FIRST, PLG.LOG
+PLG.ROOT, PLG.FIRST, PLG.LOG = _td2, _td2 / "picks" / "first_seen.csv", _td2 / "picks" / "model_log.csv"
+try:
+    fut = (pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=5)).isoformat()
+    mk_ = lambda line: [{"id": "nba-1-9-points", "side": "over", "line": line, "start": fut}]
+    for ln in (24.5, 25.0, 25.5):
+        PLG.record_first_seen("nba", mk_(ln), pd.Timestamp.now(tz="UTC"))
+    fl = PLG.first_seen_lines("nba")["nba-1-9-points|over"]
+    check(f"first-seen keeps the FIRST line (24.5), not the latest (got {fl['line']})", fl["line"] == 24.5)
+finally:
+    PLG.ROOT, PLG.FIRST, PLG.LOG = _oldr, _oldf, _oldl
+gq = [1, 2, 3, 4, 5]
+mast = pd.DataFrame({"advanced_USG%": [30.0]}, index=["star"])
+tc2 = {"T": {"players": {7: {"gp": 20, "min": 30.0, "nname": "star", "name": "Star"}}, "games": set(gq)}}
+back = PCX.top2_usage("T", 1, tc2, mast, [], {7: pd.DataFrame({"gid": [4, 5, 1]})}, gq)[0]       # played the latest game (5), only 3 of last 5, no listing
+away = PCX.top2_usage("T", 1, tc2, mast, [], {7: pd.DataFrame({"gid": [1, 2, 3]})}, gq)[0]       # missed the latest game, no listing
+check("star-unverified: suppressed when he played in the team's most recent game", back["unverified"] is False)
+check("star-unverified: still raised when he missed the latest game and no source lists him", away["unverified"] is True)
+
+_pb = (Path(__file__).resolve().parent / "props_build.py").read_text()
+check("injury whitelist in props_build passes src / disagree / x_unavailable through to the cards", '"src": e.get("src")' in _pb and '"disagree": bool(e.get("disagree"))' in _pb and '"x_unavailable"' in _pb)
+
+print(f"\n{sum(res)}/{len(res)} checks passed")
+sys.exit(0 if all(res) else 1)

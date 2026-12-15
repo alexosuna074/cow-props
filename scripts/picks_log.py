@@ -1,0 +1,510 @@
+"""Pick/model log + automatic grading. The log is the honest scoreboard: every prop's recommended side is recorded before tip,
+frozen at game start, graded from the box score after the game, and summarised into app/record.js."""
+import json
+import os
+import datetime as dt
+from pathlib import Path
+import numpy as np
+import pandas as pd
+
+from tracker import model_ver, tracker_payload
+ROOT = Path(__file__).resolve().parent.parent
+LOG = ROOT / "picks" / "model_log.csv"
+OUT = (ROOT if (ROOT / "index.html").exists() else ROOT / "app") / "record.js"
+COLS = ["logged_at", "lg", "id", "start", "player", "pid", "team", "opp", "stat", "label", "side", "line", "odds", "book", "p", "edge", "score",
+        "passes", "nfilters", "full", "is_pick", "after", "fails", "band", "result", "actual", "profit10", "graded_at", "reason",
+        # CLV: the line/price when the leg was FIRST recommended on this side, and the closing (last pre-tip) main line and no-vig price
+        "market", "pick_line", "pick_odds", "pick_at", "close_line", "close_odds", "close_fair", "clv_line", "clv_prob", "close_at",
+        # calibration inputs: raw model probability, market no-vig price, and the score components
+        "raw", "fair", "h10", "margin_pct", "pass_ratio", "tier", "raw_score",
+        # ranking-time context: tier name, the minutes range the probability was integrated over, and whether the injury sources disagreed
+        "tier_label", "min_proj", "min_low", "min_high", "inj_disagree",
+        # which version of the model rules produced this leg (hash of the rule files): lets the Tracker compare results before and after a parameter change
+        "model_ver"]
+
+
+FIRST = ROOT / "picks" / "first_seen.csv"
+
+
+def record_first_seen(lg, props, t):
+    """Append-only: the line a leg showed the FIRST time it was seen on a side. Never overwritten, so later moves cannot erase the original number.
+    Seeded once from the log's pick_line for legs already logged."""
+    cols = ["lg", "id", "side", "line", "at", "start"]
+    fs = pd.read_csv(FIRST) if FIRST.exists() else pd.DataFrame(columns=cols)
+    if not FIRST.exists() and LOG.exists():
+        old = pd.read_csv(LOG, usecols=["lg", "id", "side", "pick_line", "pick_at", "start"]).dropna(subset=["pick_line"]).drop_duplicates(["id", "side"], keep="first")
+        fs = old.rename(columns={"pick_line": "line", "pick_at": "at"})[cols]
+    have = set(zip(fs.id, fs.side))
+    new = [{"lg": lg, "id": p["id"], "side": p["side"], "line": p["line"], "at": t.isoformat(timespec="seconds"), "start": p["start"]} for p in props if (p["id"], p["side"]) not in have]
+    if new or not FIRST.exists():
+        _atomic(pd.concat([fs, pd.DataFrame(new, columns=cols)], ignore_index=True), FIRST)
+
+
+def first_seen_lines(lg):
+    """{id: {line, side, at}} = the line each still-unplayed leg showed when it was FIRST seen on that side."""
+    if not FIRST.exists():
+        return {}
+    fs = pd.read_csv(FIRST)
+    st = pd.to_datetime(fs.start, utc=True, errors="coerce")
+    fs = fs[(fs.lg == lg) & (st > now())].drop_duplicates(["id", "side"], keep="first")
+    return {r.id + "|" + r.side: {"line": float(r.line), "side": r.side, "at": r.at} for r in fs.itertuples()}
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def _atomic(df, path):
+    tmp = path.with_name(path.name + ".tmp")
+    df.to_csv(tmp, index=False)
+    os.replace(tmp, path)
+
+
+def log_props(lg, props, pick_ids, after):
+    """Record every prop's recommended side. Rows for games that have not started are refreshed; started games are frozen.
+    The pick-time line/price is kept from the first time the leg was recommended on this side (refreshes do not overwrite it)."""
+    t = now()
+    MODEL_VER = model_ver()
+    record_first_seen(lg, props, t)
+    cur = pd.read_csv(LOG) if LOG.exists() else pd.DataFrame(columns=COLS)
+    for c in COLS:
+        if c not in cur:
+            cur[c] = np.nan
+    st = pd.to_datetime(cur.start, utc=True, errors="coerce")
+    keep = cur[(cur.lg != lg) | (st <= t) | cur.result.notna()]
+    prev = cur[(cur.lg == lg) & ~cur.index.isin(keep.index)].drop_duplicates("id", keep="last").set_index("id")
+    rows = []
+    for p in props:
+        m = p["m"][p["side"]]
+        h = p["hit"][p["side"]]["l10"]
+        row = {"logged_at": t.isoformat(timespec="seconds"), "lg": lg, "id": p["id"], "start": p["start"], "player": p["player"], "pid": str(p["pid"]),
+               "team": p["team"], "opp": p["opp"], "stat": p["stat"], "label": p["label"], "side": p["side"], "line": p["line"], "odds": m["odds"],
+               "book": p["best"][p["side"]][1], "p": round(m["p"], 4), "edge": round(m["edge"], 4), "score": p.get("score"), "passes": m["passes"],
+               "nfilters": len(m["F"]) + len(m["H"]), "full": int(m["full"]), "is_pick": int(p["id"] in pick_ids), "after": after,
+               "fails": " ".join(f["id"] for f in m["F"] + m["H"] if f["pass"] is False) or "none", "band": int((p.get("score") or 0) // 5 * 5),
+               "market": p.get("market"), "pick_line": p["line"], "pick_odds": m["odds"], "pick_at": t.isoformat(timespec="seconds"),
+               "raw": round(m.get("raw", m["p"]), 4), "fair": round(m.get("fair", np.nan), 4), "h10": round(h[0] / h[1], 3) if h and h[1] else np.nan,
+               "margin_pct": (m.get("margin") or {}).get("pct"), "pass_ratio": round(m["passes"] / max(1, len(m["F"]) + len(m["H"])), 3), "tier": p.get("tier"), "raw_score": p.get("raw"), "tier_label": p.get("tier_label"),
+               "min_proj": ((p.get("ctx") or {}).get("pm") or {}).get("proj"), "min_low": ((p.get("ctx") or {}).get("pm") or {}).get("low"),
+               "min_high": ((p.get("ctx") or {}).get("pm") or {}).get("high"), "inj_disagree": int(bool((p.get("inj_x") or {}).get("disagree"))), "model_ver": MODEL_VER}
+        if p["id"] in prev.index and prev.loc[p["id"], "side"] == p["side"] and pd.notna(prev.loc[p["id"], "pick_line"]):
+            for c in ("pick_line", "pick_odds", "pick_at"):
+                row[c] = prev.loc[p["id"], c]
+        rows.append(row)
+    new = pd.DataFrame(rows, columns=COLS)
+    # never overwrite a row that already started: drop new rows whose id is frozen
+    frozen = set(keep.id)
+    new = new[~new.id.isin(frozen)]
+    out = pd.concat([keep[COLS], new], ignore_index=True)
+    _atomic(out, LOG)
+    return len(new)
+
+
+def _prob(o):
+    o = float(o)
+    return 100 / (o + 100) if o > 0 else -o / (-o + 100)
+
+
+def closing_lines(lg_rows=None):
+    """Fill the closing line for every started leg: the main line and no-vig price in the LAST odds snapshot taken before tip.
+    clv_line = points gained vs the close (over: close - pick; under: pick - close).
+    clv_prob = closing no-vig probability of our side minus the implied probability of the pick price, only when the close is at the same number.
+    Positive = beat the closing line. Nothing is invented: a leg with no pre-tip snapshot keeps an empty close."""
+    import odds as O
+    if not LOG.exists():
+        return 0
+    df = pd.read_csv(LOG, dtype={"pid": str})
+    for c in COLS:
+        if c not in df:
+            df[c] = np.nan
+    df["close_at"] = df.close_at.astype(object)
+    t = now()
+    st = pd.to_datetime(df.start, utc=True, errors="coerce")
+    need = df[(st <= t) & df.close_line.isna() & df.market.notna() & df.pick_line.notna()]
+    if need.empty:
+        return 0
+    n = 0
+    for lg, part in need.groupby("lg"):
+        hist = sorted((ROOT / "odds" / lg / "history").glob("*_props.csv.gz"))
+        snaps = []
+        for f in hist[-200:]:
+            try:
+                s = pd.read_csv(f, low_memory=False, usecols=lambda c: c in {"snapshot_utc", "game_id", "player", "player_id", "player_team", "position", "market", "line",
+                                                                              "side", "odds", "book", "is_alt", "is_live", "line_status", "league", "away", "home", "market_group"})
+            except Exception:
+                continue
+            if len(s):
+                snaps.append((pd.to_datetime(s.snapshot_utc.iloc[0], utc=True), s))
+        for i, r in part.iterrows():
+            start = pd.to_datetime(r.start, utc=True)
+            gid = int(str(r.id).split("-")[1])
+            pre = [(ts, s) for ts, s in snaps if ts < start]
+            if not pre:
+                continue
+            ts, s = pre[-1]
+            sub = s[(s.game_id == gid) & (s.player == r.player) & (s.market == r.market)]
+            if sub.empty:
+                continue
+            bl = O.best_lines(sub)
+            mn = bl[bl.is_main_line] if len(bl) else bl
+            if mn.empty:
+                continue
+            c = mn.iloc[0]
+            fo = _prob(c.avg_over_odds) / (_prob(c.avg_over_odds) + _prob(c.avg_under_odds))
+            fair_side = fo if r.side == "over" else 1 - fo
+            cl = float(c.line)
+            df.loc[i, "close_line"] = cl
+            df.loc[i, "close_odds"] = c.avg_over_odds if r.side == "over" else c.avg_under_odds
+            df.loc[i, "close_fair"] = round(fair_side, 4)
+            df.loc[i, "clv_line"] = (cl - r.pick_line) if r.side == "over" else (r.pick_line - cl)
+            df.loc[i, "clv_prob"] = round(fair_side - _prob(r.pick_odds), 4) if cl == float(r.pick_line) else np.nan
+            df.loc[i, "close_at"] = ts.isoformat()
+            n += 1
+    _atomic(df, LOG)
+    return n
+
+
+ERRORS = ROOT / "picks" / "grade_errors.json"
+MIN_TEAM_MINUTES = 230       # an NBA box score with fewer total team minutes is partial (regulation is 240)
+MIN_TEAM_ROWS_NFL = 20
+
+
+def et_date(start):
+    """US Eastern calendar date (yyyymmdd) of a UTC tip time: the date the box scores are filed under."""
+    return int(pd.to_datetime(start, utc=True).tz_convert("America/New_York").strftime("%Y%m%d"))
+
+
+def nfl_season(start):
+    t = pd.to_datetime(start, utc=True)
+    return t.year if t.month >= 3 else t.year - 1
+
+
+def grading_rows(lg):
+    """Box-score rows INCLUDING did-not-play rows (the modelling loader drops them, which would make DNP detection impossible)."""
+    import props_data as D
+    if lg == "nba":
+        pg = pd.read_csv(D.BASE / "nba/player_games.csv")
+        pg["threes"] = pg.threePointFieldGoalsMade
+        pg["pra"], pg["pr"], pg["pa"], pg["ra"] = pg.points + pg.rebounds + pg.assists, pg.points + pg.rebounds, pg.points + pg.assists, pg.rebounds + pg.assists
+        pg["stocks"] = pg.steals + pg.blocks
+        pg["dnp_flag"] = (pg.role == "dnp") | (pg.minutes.fillna(0) == 0) | pg.dnp.fillna(False).astype(bool)
+        pg = pg.rename(columns={"player_id": "pid", "game_id": "gid"})
+    else:
+        pg = pd.read_csv(D.BASE / "nfl/players_weekly.csv", low_memory=False)
+        pg = pg[pg.season_type == "REG"].copy()
+        pg["rr_yards"] = pg.rushing_yards + pg.receiving_yards
+        pg["pr_yards"] = pg.passing_yards + pg.rushing_yards
+        pg["dnp_flag"] = False
+        pg = pg.rename(columns={"week": "wk"})
+        pg["gid"] = pg.game_id
+        pg["opp"] = pg.opponent_team if "opponent_team" in pg else pg.opp
+    pg["pid"] = pg.pid.astype(str) if "pid" in pg else pg.player_id.astype(str)
+    return pg
+
+
+def box_complete(pg, lg, rows_game):
+    """A game is only gradeable if BOTH teams' box scores are present and complete."""
+    teams = rows_game.team.nunique()
+    if teams < 2:
+        return False, "only one team's box score is present"
+    if lg == "nba":
+        tm = rows_game.groupby("team").minutes.sum()
+        if (tm < MIN_TEAM_MINUTES).any():
+            return False, f"partial box score (team minutes {tm.min():.0f} < {MIN_TEAM_MINUTES})"
+    else:
+        if (rows_game.groupby("team").size() < MIN_TEAM_ROWS_NFL).any():
+            return False, "partial box score (too few player rows)"
+    return True, ""
+
+
+def grade():
+    """Grade only verified-final games, matched by exact game identity (NBA: ET game date + team + opponent; NFL: season + opponent + the first week after logging).
+    A missing actual stat, a missing/partial box score or an unmatched player is never graded: it is reported in picks/grade_errors.json (and in the Record tab)."""
+    if not LOG.exists():
+        return 0
+    df = pd.read_csv(LOG, dtype={"pid": str})
+    for c in ("result", "graded_at", "reason"):
+        if c not in df:
+            df[c] = np.nan
+        df[c] = df[c].astype(object)
+    t = now()
+    n, errors = 0, []
+    cache = {lg: grading_rows(lg) for lg in df.lg.unique()}
+    for i, r in df[df.result.isna()].iterrows():
+        start = pd.to_datetime(r.start, utc=True, errors="coerce")
+        if pd.isna(start) or start > t:
+            continue
+        pg = cache[r.lg]
+        label = f"{r.player} {r.side} {r.line} {r.label} ({r.team} vs {r.opp}, {str(r.start)[:10]})"
+        if r.lg == "nba":
+            g = pg[(pg.date == et_date(r.start)) & (pg.team == r.team) & (pg.opp == r.opp)]
+        else:
+            g = pg[(pg.season == nfl_season(r.start)) & (pg.team == r.team) & (pg.opp == r.opp) & (pg.wk > r["after"])]
+            if len(g):
+                g = g[g.wk == g.wk.min()]
+        if g.empty:
+            # no box score for this team on that date: not final yet, OR the team/opponent code is wrong. Surface it, never void silently.
+            known = pg[(pg.pid == r.pid)]
+            if (t - start).total_seconds() > 36 * 3600:
+                why = "no box score found for this game 36h+ after tip" + ("" if len(known) else f"; player id {r.pid} has never appeared in box scores (id/team code mismatch?)")
+                errors.append({"id": r.id, "pick": label, "error": why})
+            continue
+        ok, why = box_complete(pg, r.lg, pg[(pg.gid == g.gid.iloc[0])] if r.lg == "nba" else pg[(pg.season == g.season.iloc[0]) & (pg.wk == g.wk.iloc[0]) & (pg.team.isin([r.team, r.opp]))])
+        if not ok:
+            errors.append({"id": r.id, "pick": label, "error": why})
+            continue
+        me = g[g.pid == r.pid]
+        if me.empty:
+            if r.lg == "nba":
+                errors.append({"id": r.id, "pick": label, "error": f"player id {r.pid} not in the {r.team} box score for a final game"})
+                continue
+            df.loc[i, ["result", "actual", "profit10", "graded_at", "reason"]] = ["void", np.nan, 0.0, t.isoformat(timespec="seconds"), "no stat line in the final box score (did not play)"]
+            n += 1
+            continue
+        row = me.iloc[0]
+        if bool(row["dnp_flag"]):
+            df.loc[i, ["result", "actual", "profit10", "graded_at", "reason"]] = ["void", np.nan, 0.0, t.isoformat(timespec="seconds"),
+                                                                              f"DNP: {row.get('dnp_reason') if pd.notna(row.get('dnp_reason')) else 'did not play'}"]
+            n += 1
+            continue
+        act = row.get(r.stat)
+        if act is None or pd.isna(act):
+            errors.append({"id": r.id, "pick": label, "error": f"stat {r.stat} is missing in the box score; waiting, not graded"})
+            continue
+        act = float(act)
+        res = "push" if act == r.line else ("win" if (act > r.line) == (r.side == "over") else "loss")
+        dec = 1 + (r.odds / 100 if r.odds > 0 else 100 / -r.odds)
+        profit = 10 * (dec - 1) if res == "win" else (-10.0 if res == "loss" else 0.0)
+        df.loc[i, ["result", "actual", "profit10", "graded_at"]] = [res, act, round(profit, 2), t.isoformat(timespec="seconds")]
+        n += 1
+    tmp = LOG.with_name(LOG.name + ".tmp")
+    df.to_csv(tmp, index=False)
+    os.replace(tmp, LOG)
+    ERRORS.write_text(json.dumps(errors, indent=1))
+    for e in errors[:20]:
+        print("  GRADE ERROR:", e["pick"], "-", e["error"])
+    return n
+
+
+def _agg(d):
+    g = d[d.result.isin(["win", "loss"])]
+    if g.empty:
+        return {"n": 0}
+    return {"n": int(len(g)), "w": int((g.result == "win").sum()), "pct": round(float((g.result == "win").mean()), 3), "profit10": round(float(g.profit10.sum()), 2),
+            "roi": round(float(g.profit10.sum() / (10 * len(g))), 3), "avg_p": round(float(g.p.mean()), 3)}
+
+
+def _clv_one(g):
+    g = g[g.clv_line.notna()]
+    if g.empty:
+        return {"n": 0}
+    pr = g.clv_prob.dropna()
+    return {"n": int(len(g)), "avg_line": round(float(g.clv_line.mean()), 3), "beat_line": round(float((g.clv_line > 0).mean()), 3),
+            "same_line_n": int(len(pr)), "avg_prob": round(float(pr.mean()), 4) if len(pr) else None, "beat_prob": round(float((pr > 0).mean()), 3) if len(pr) else None}
+
+
+def _clv_summary(df):
+    """Closing-line value: the primary health metric. Recommended legs (top picks) and every logged leg, by market and by score band."""
+    if "clv_line" not in df:
+        return {"picks": {"n": 0}, "all": {"n": 0}, "by_market": {}, "by_band": {}}
+    c = df[df.clv_line.notna()]
+    return {"picks": _clv_one(c[c.is_pick == 1]), "all": _clv_one(c), "by_market": {k: _clv_one(g) for k, g in c.groupby("label")},
+            "by_band": {f"{int(k)}-{int(k) + 5}": _clv_one(g) for k, g in c.groupby("band")}}
+
+
+def _weekly(gr, df):
+    """Self-report for the last 7 days of graded legs: record, ROI, and what the model got wrong most. Empty until games are graded."""
+    if gr.empty:
+        return {"n": 0}
+    ga = pd.to_datetime(gr.graded_at, utc=True, errors="coerce")
+    w = gr[ga >= now() - pd.Timedelta(days=7)]
+    w = w[w.result.isin(["win", "loss"])]
+    if w.empty:
+        return {"n": 0}
+    pk = w[w.is_pick == 1]
+    by = w.groupby("label").apply(lambda g: pd.Series({"n": len(g), "pct": float((g.result == "win").mean()), "avg_p": float(g.p.mean())}), include_groups=False)
+    by = by[by.n >= 5]
+    miss = by.assign(gap=by.avg_p - by.pct).sort_values("gap", ascending=False).head(3)
+    return {"n": int(len(w)), "pct": round(float((w.result == "win").mean()), 3), "avg_p": round(float(w.p.mean()), 3), "picks": _agg(pk),
+            "overrated": [{"label": k, "n": int(r.n), "pct": round(float(r.pct), 3), "avg_p": round(float(r.avg_p), 3)} for k, r in miss.iterrows() if r.gap > 0.03]}
+
+
+def _by_tier(gr):
+    """Hit rate by veto tier: all-pass (no veto, no cap) vs capped vs excluded. If excluded legs hit as often as all-pass legs the vetoes are wrong;
+    if capped legs underperform, the caps are right."""
+    if "tier" not in gr or gr.tier.isna().all():
+        return {}
+    names = {0: "All-pass (no veto, no cap)", 1: "Capped (Tier B)", 2: "Excluded (Tier A)"}
+    return {names[int(k)]: _agg(g) for k, g in gr.groupby("tier") if int(k) in names}
+
+
+def _calibration(gr):
+    """Predicted probability vs actual hit rate in 5-point bins (win/loss only), for the calibration chart."""
+    g = gr[gr.result.isin(["win", "loss"])]
+    out = []
+    for lo in np.arange(0.40, 0.80, 0.05):
+        b = g[(g.p >= lo) & (g.p < lo + 0.05)]
+        if len(b):
+            out.append({"bin": f"{int(lo * 100)}-{int(lo * 100) + 5}", "pred": round(float(b.p.mean()), 3), "actual": round(float((b.result == "win").mean()), 3), "n": int(len(b))})
+    return out
+
+
+SCORE_BANDS = [(0, 60, "under 60"), (60, 70, "60-69 (capped / excluded)"), (70, 80, "70-79 (minor fail)"), (80, 90, "80-89 (clean)"), (90, 101, "90+ (clean)")]
+
+
+def weekly_report(df):
+    """Hit rate by tier and by displayed-score band, and model probability vs actual, for legs whose games finished in the last 7 days.
+    Graded only from final box scores (grade() is the only writer of `result`). Written to picks/weekly_report.md and returned for the Record tab.
+    Shrinkage is never refit here: calibrate.py does that, and only at 300+ graded legs."""
+    gr = df[df.result.isin(["win", "loss"])].copy()
+    st = pd.to_datetime(gr.start, utc=True, errors="coerce")
+    w = gr[st >= now() - pd.Timedelta(days=7)]
+    cal = json.loads((ROOT / "picks" / "calibration.json").read_text()) if (ROOT / "picks" / "calibration.json").exists() else {}
+    out = {"generated": now().isoformat(timespec="seconds"), "n_week": int(len(w)), "n_all_graded": int(len(gr)), "shrink": cal.get("shrink", 0.5),
+           "shrink_applied": bool(cal.get("applied")), "refit_needs": max(0, 300 - int(len(gr)))}
+
+    def line(g):
+        a = _agg(g)
+        return a if a["n"] else {"n": 0}
+    names = {0: "Clean / minor fail (no cap)", 1: "Capped (Tier B)", 2: "Excluded (Tier A)"}
+    out["by_tier"] = {names[int(k)]: line(g) for k, g in w.groupby("tier") if pd.notna(k) and int(k) in names} if "tier" in w else {}
+    out["by_label"] = {str(k): line(g) for k, g in w.groupby("tier_label") if pd.notna(k)} if "tier_label" in w else {}
+    out["by_score"] = {name: line(w[(w.score >= lo) & (w.score < hi)]) for lo, hi, name in SCORE_BANDS if len(w[(w.score >= lo) & (w.score < hi)])}
+    out["by_prob"] = {}
+    for lo in np.arange(0.40, 0.80, 0.05):
+        b = w[(w.p >= lo) & (w.p < lo + 0.05)]
+        if len(b):
+            out["by_prob"][f"{int(lo * 100)}-{int(lo * 100) + 5}%"] = {"n": int(len(b)), "model": round(float(b.p.mean()), 3), "actual": round(float((b.result == "win").mean()), 3)}
+    L = [f"# Weekly report (games finished in the last 7 days; generated {out['generated']})", "",
+         f"Graded legs this week: {out['n_week']} (all time {out['n_all_graded']}). Shrink {out['shrink']} ({'fitted' if out['shrink_applied'] else 'default; refit only after 300 graded legs, ' + str(out['refit_needs']) + ' to go'}).", ""]
+    for title, d in (("By tier", out["by_tier"]), ("By tier label", out["by_label"]), ("By displayed score band", out["by_score"])):
+        L += [f"## {title}", "", "| group | legs | hit rate | model said | ROI at $10 |", "|---|---|---|---|---|"]
+        L += [f"| {k} | {v['n']} | {v['pct']:.0%} | {v['avg_p']:.0%} | {v['roi']:+.1%} |" for k, v in d.items() if v.get("n")] or ["| none graded yet | | | | |"]
+        L.append("")
+    L += ["## Model probability vs actual", "", "| model probability | legs | model said | actual |", "|---|---|---|---|"]
+    L += [f"| {k} | {v['n']} | {v['model']:.0%} | {v['actual']:.0%} |" for k, v in out["by_prob"].items()] or ["| none graded yet | | | |"]
+    (ROOT / "picks" / "weekly_report.md").write_text("\n".join(L) + "\n")
+    return out
+
+
+TIER_NAMES = {0: "Clean / minor fail (no cap)", 1: "Capped (Tier B)", 2: "Excluded (Tier A)"}
+
+
+def beat_close(r):
+    """True/False/None. A leg beats the close when the closing line moved toward its side vs the line it was ranked at (over: close higher; under: close lower),
+    or the line is unchanged and the closing price for its side is worse than the price it was ranked at (closing no-vig probability of the side above the
+    ranked price's implied probability). None = no close captured (or a same-line close with no usable price): excluded from every rate, never guessed."""
+    if pd.isna(r.get("close_line")) or pd.isna(r.get("pick_line")):
+        return None
+    cl = r.get("clv_line")
+    if pd.isna(cl):
+        return None
+    if cl > 0:
+        return True
+    if cl < 0:
+        return False
+    cp = r.get("clv_prob")
+    return None if pd.isna(cp) else bool(cp > 0)
+
+
+def _clv_group(g):
+    g = g[g.beat.notna()]
+    if g.empty:
+        return {"n": 0}
+    pr = g.clv_prob.dropna()
+    return {"n": int(len(g)), "beat": round(float(g.beat.astype(float).mean()), 3), "avg_line": round(float(g.clv_line.mean()), 3),
+            "avg_prob": round(float(pr.mean()), 4) if len(pr) else None}
+
+
+def clv_payload(df, days=30):
+    """Everything the CLV tab and the Grades tab need, from the log only. Legs that started but have no closing snapshot are listed as 'no close captured'."""
+    if df is None or df.empty or "pick_line" not in df:
+        return {"empty": True}
+    t = now()
+    d = df.copy()
+    d["st"] = pd.to_datetime(d.start, utc=True, errors="coerce")
+    d = d[(d.st <= t) & d.pick_line.notna()]
+    if d.empty:
+        return {"empty": True}
+    d["date"] = d.st.dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")
+    d["beat"] = d.apply(beat_close, axis=1)
+    d["captured"] = d.close_line.notna()
+    d["tier_name"] = d.tier.map(lambda x: TIER_NAMES.get(int(x)) if pd.notna(x) else "unknown")
+    cap = d[d.beat.notna()]
+    out = {"generated": t.isoformat(timespec="seconds"), "n_started": int(len(d)), "n_no_close": int((~d.captured).sum()), "n_rated": int(len(cap)),
+           "overall": _clv_group(d), "picks": _clv_group(d[d.is_pick == 1]),
+           "by_tier": {k: _clv_group(g) for k, g in d.groupby("tier_name")}, "by_market": {k: _clv_group(g) for k, g in d.groupby("label")}}
+    series = []
+    for day in sorted(d.date.unique())[-60:]:
+        end = pd.Timestamp(day)
+        row = {"date": day}
+        for w in (7, 30):
+            g = d[(pd.to_datetime(d.date) <= end) & (pd.to_datetime(d.date) > end - pd.Timedelta(days=w))]
+            r = _clv_group(g)
+            row[f"beat{w}"], row[f"clv{w}"], row[f"n{w}"] = r.get("beat"), r.get("avg_line"), r["n"]
+        series.append(row)
+    out["series"] = series
+    cut = (t - pd.Timedelta(days=days)).isoformat()
+    rec = d[d.st >= pd.Timestamp(cut)].sort_values("st", ascending=False)
+    keep = ["id", "date", "player", "label", "side", "tier", "score", "p", "pick_line", "pick_odds", "close_line", "close_odds", "clv_line", "clv_prob", "result", "actual", "is_pick", "stat", "team", "opp"]
+    keep = [c for c in keep if c in rec]
+    rows = json.loads(rec[keep].assign(beat=rec.beat.map(lambda x: None if pd.isna(x) else bool(x)), captured=rec.captured, tier_name=rec.tier_name).to_json(orient="records"))
+    for r in rows:     # the stored names the spec asked for, mapped from the log's columns
+        r["line_at_rank"], r["price_at_rank"], r["closing_line"], r["closing_price"] = r.pop("pick_line", None), r.pop("pick_odds", None), r.pop("close_line", None), r.pop("close_odds", None)
+    out["legs"] = rows
+    return out
+
+
+def grades_payload(df, day=None):
+    """Every leg ranked for the most recent finished slate day (default: yesterday, or the latest earlier day in the log) with its result from the FINAL box score.
+    result None = pending (not graded: the game is not final or the box score is incomplete), never assumed."""
+    if df is None or df.empty:
+        return {"empty": True}
+    d = df.copy()
+    d["st"] = pd.to_datetime(d.start, utc=True, errors="coerce")
+    d["date"] = d.st.dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")
+    today = now().astimezone(__import__("zoneinfo").ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    days = sorted(x for x in d.date.dropna().unique() if x < today)
+    day = day or (days[-1] if days else None)
+    if not day:
+        return {"empty": True, "note": "no finished slate day in the log yet"}
+    g = d[d.date == day].copy()
+    g["beat"] = g.apply(beat_close, axis=1)
+    g["tier_name"] = g.tier.map(lambda x: TIER_NAMES.get(int(x)) if pd.notna(x) else "unknown")
+    gr = g[g.result.isin(["win", "loss"])]
+    out = {"day": day, "n": int(len(g)), "graded": int(len(gr)), "pending": int((~g.result.isin(["win", "loss", "push", "void"])).sum()),
+           "by_tier": {k: _agg(x) for k, x in g.groupby("tier_name") if _agg(x)["n"]}, "beat_close": _clv_group(g),
+           "model_vs_actual": ({"model": round(float(gr.p.mean()), 3), "actual": round(float((gr.result == "win").mean()), 3), "n": int(len(gr))} if len(gr) else {"n": 0})}
+    keep = ["id", "player", "label", "stat", "team", "opp", "side", "line", "pick_line", "tier", "tier_name", "score", "p", "close_line", "clv_line", "beat", "result", "actual", "is_pick"]
+    g = g.sort_values("score", ascending=False)
+    out["legs"] = json.loads(g[[c for c in keep if c in g]].assign(beat=g.beat.map(lambda x: None if pd.isna(x) else bool(x))).to_json(orient="records"))
+    return out
+
+
+def summarize():
+    if not LOG.exists():
+        data = {"empty": True}
+    else:
+        df = pd.read_csv(LOG, dtype={"pid": str})
+        gr = df[df.result.notna()].copy()
+        picks = gr[gr.is_pick == 1]
+        pend = df[df.result.isna() & (df.is_pick == 1)]
+        gr["pb"] = pd.cut(gr.p, [0, .5, .55, .6, .65, .7, 1.01], labels=["<50", "50-55", "55-60", "60-65", "65-70", "70+"], right=False)
+        gr["fb"] = pd.cut(gr.passes / gr.nfilters.clip(lower=1), [0, .7, .85, 1.01], labels=["<70%", "70-85%", "85%+"], right=False)
+        data = {"generated": now().isoformat(timespec="seconds"), "total_logged": int(len(df)), "graded": int(len(gr)),
+                "picks": _agg(picks), "model": _agg(gr), "full_pass": _agg(gr[gr.full == 1]),
+                "by_stat": {k: _agg(g) for k, g in gr.groupby("label")}, "by_side": {k: _agg(g) for k, g in gr.groupby("side")},
+                "by_prob": {str(k): _agg(g) for k, g in gr.groupby("pb", observed=True)}, "by_profile": {str(k): _agg(g) for k, g in gr.groupby("fails") if len(g) >= 5}, "by_band": {f"{int(k)}-{int(k) + 5}": _agg(g) for k, g in gr.groupby("band")}, "by_tier": _by_tier(gr), "by_filters": {str(k): _agg(g) for k, g in gr.groupby("fb", observed=True)},
+                "weekly": _weekly(gr, df), "weekly_report": weekly_report(df), "clv_tab": clv_payload(df), "grades": grades_payload(df), "tracker": tracker_payload(df), "backtest": (json.loads((ROOT / "picks" / "backtest_model.json").read_text()) if (ROOT / "picks" / "backtest_model.json").exists() else None),
+                "clv": _clv_summary(df), "calibration": _calibration(gr), "calib_fit": (json.loads((ROOT / "picks" / "calibration.json").read_text()) if (ROOT / "picks" / "calibration.json").exists() else None),
+                "grade_errors": (json.loads(ERRORS.read_text()) if ERRORS.exists() else []), "recent": json.loads(pd.concat([picks.sort_values("graded_at").tail(40)]).fillna("").to_json(orient="records")),
+                "pending": json.loads(pend.fillna("").to_json(orient="records")),
+                "actuals": {r.id: (None if pd.isna(r.actual) else float(r.actual)) for r in gr.itertuples() if r.result in ("win", "loss", "push", "void")}}
+    OUT.write_text("window.RECORD = " + json.dumps(data, separators=(",", ":")) + ";\n")
+
+
+if __name__ == "__main__":
+    print("closing lines filled", closing_lines())
+    print("graded", grade())
+    summarize()
+    print("wrote", OUT)

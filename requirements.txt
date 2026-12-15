@@ -1,0 +1,5 @@
+numpy>=2.0
+pandas>=2.2
+requests>=2.31
+beautifulsoup4>=4.12   # CBS injury cross-check (props_data.fetch_injuries_cbs)
+lxml>=5.0              # parser used by beautifulsoup4 for the CBS page

@@ -1,0 +1,67 @@
+/* Cow Props acceptance tests: each known Ale Lab bug class, proven fixed.
+   Run: node test-cow-engine.js   (uses the bundled sample data.js) */
+'use strict';
+global.window = {};
+require('./data.js');
+const COW = require('./cow-engine.js');
+const D = COW.apply(window.PROP_DATA);
+let pass = 0, fail = 0;
+const ok = (name, cond) => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name); };
+
+for (const lg of Object.keys(D.lg)) {
+  const L = D.lg[lg], byId = {}; L.props.forEach(p => byId[p.id] = p);
+  const picks = L.picks.map(id => byId[id]);
+  ok(lg + ': no banned player anywhere on board picks/cards',
+    ![...picks, ...L.parlays.flatMap(c => c.legs)].some(x => /Olave|Kuzma/.test(x.player)));
+  ok(lg + ': no trigger-fail leg in picks', picks.every(p => p.cow.trigger.passes));
+  ok(lg + ': no minutes-risk leg in picks', picks.every(p => !p.cow.minutesRisk));
+  ok(lg + ': no steals/blocks leg in picks', picks.every(p => !/steal|block/i.test(p.stat + p.label)));
+  ok(lg + ': picks sorted by Cow score (monotonic)',
+    picks.every((p, i) => i === 0 || picks[i - 1].cow.score >= p.cow.score));
+  ok(lg + ': every prop has matchup verdict, trigger text, reason, risk',
+    L.props.every(p => p.cow && ['helps', 'neutral', 'fights'].includes(p.cow.matchup.verdict)
+      && p.cow.trigger.text && p.cow.reason.length > 40 && p.cow.risk.length > 10));
+  ok(lg + ': edge claims capped at +8 pts', L.props.every(p => Math.abs(p.cow.edge) <= 0.08));
+  ok(lg + ': excluded legs score at most 59',
+    L.props.filter(p => p.cow.gates.length).every(p => p.cow.score <= 59));
+  const windowCards = L.parlays.filter(c => /^(Early|Mid|Late) card/.test(c.name));
+  const legIds = windowCards.flatMap(c => c.legs.map(l => l.id));
+  ok(lg + ': no repeat leg across tip-window cards', new Set(legIds).size === legIds.length);
+  ok(lg + ': every card names its weakest leg and correlation state',
+    L.parlays.every(c => c.weakest && c.weakest.why && c.corr));
+  ok(lg + ': juice worse than -160 never carded without +4 edge',
+    picks.every(p => !(p.m[p.side].odds < -160 && p.cow.edge < 0.04)));
+}
+
+/* Synthetic legs for rules the sample slate may not contain. */
+function leg(over) {
+  const base = JSON.parse(JSON.stringify(D.lg.nba.props[0]));
+  return Object.assign(base, over || {});
+}
+let p = leg({player: 'Kyle Kuzma'}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
+ok('banned player is gated even with a great line', p.cow.gates.includes('banned player') && !p.cow.eligible);
+
+p = leg({}); p.pm = {proj: 18, l10: 20, notes: []}; p.ctx.pm = p.pm;
+let ev = COW.evaluate(p, 'over');
+ok('minutes-risk is a drop, not a keep', ev.gates.some(g => /minutes risk/.test(g)));
+
+p = leg({}); p.allowed = {rank: 1, n: 30, val: 10, lg: 20};
+ev = COW.evaluate(p, 'over');
+ok('tough matchup flags but never vetoes by itself',
+  ev.matchup.verdict === 'fights' && !ev.gates.some(g => /matchup/i.test(g))
+  && ev.chips.find(c => c.id === 'F3').pass === true);
+
+p = leg({stat: 'rebounds', label: 'Rebounds', line: 4.5, proj: 6.0,
+  vals: [6, 5, 7, 6, 5, 6, 7, 5, 6, 6], avg: {season: 5.8, l10: 5.9, l5: 6, l3: 6, median: 6}});
+p.ctx.spread = 12; p.pm = {proj: 30, l10: 30, notes: []}; p.ctx.pm = p.pm; p.ctx.starter_share = 1;
+p.m.over.F = p.m.over.F.map(f => f.id === 'F8' ? {...f, pass: false, note: 'blowout risk at spread 12'} : f);
+ev = COW.evaluate(p, 'over');
+ok('softened rebound rule: blowout downgrades, does not auto-fail',
+  ev.chips.find(c => c.id === 'F8').pass === true && ev.chips.find(c => c.id === 'F8').warn === true);
+
+const trig = COW.trigger(leg({line: 39.5, proj: 45.5, stat: 'pra',
+  vals: [40, 44, 38, 46, 42, 48, 41, 39, 47, 45]}), 'over');
+ok('trigger reads play/drop like Cow writes it', /Play 39\.5 or lower, drop 40\+/.test(trig.text) && trig.passes);
+
+console.log('\n' + pass + ' passed, ' + fail + ' failed');
+process.exit(fail ? 1 : 0);

@@ -1,0 +1,123 @@
+name: Update Cow Props data
+
+# Morning full rebuild + game-day lines every 15 minutes.
+# GitHub cron is UTC only, so the schedule is wide and a gate step checks
+# Eastern time: lines runs only 4:00-11:30 PM ET, full rebuild ~10:19 AM ET.
+# DST caveat: the UTC windows below cover both EST and EDT; the ET gate
+# decides, so no schedule edit is needed when clocks change. GitHub may
+# delay scheduled runs by several minutes under load — that is normal.
+on:
+  schedule:
+    - cron: "19 14,15 * * *"        # ~10:19 AM ET (EDT/EST), full rebuild
+    - cron: "*/15 20-23,0-4 * * *"  # game-day window, gated to 4:00-11:30 PM ET
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "full = stats + lines + build + grade; lines = lines + build only"
+        type: choice
+        options: [lines, full]
+        default: lines
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cow-props-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decide mode (Eastern gate)
+        id: gate
+        run: |
+          python3 - <<'PY'
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          now = datetime.now(ZoneInfo("America/New_York"))
+          mins = now.hour * 60 + now.minute
+          event = os.environ.get("EVENT", "")
+          mode = os.environ.get("INPUT_MODE", "")
+          if event == "workflow_dispatch":
+              run, mode = True, mode or "lines"
+          elif 600 <= mins <= 660:      # 10:00-11:00 AM ET morning window
+              run, mode = True, "full"
+          elif 960 <= mins <= 1410:     # 4:00-11:30 PM ET game-day window
+              run, mode = True, "lines"
+          else:
+              run, mode = False, "skip"
+          print(f"ET {now:%H:%M} -> run={run} mode={mode}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"run={str(run).lower()}\nmode={mode}\n")
+          PY
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.run == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Restore pipeline working data
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            nba
+            nfl
+            ucl
+            odds
+            picks
+          key: cow-props-data-${{ github.run_id }}
+          restore-keys: cow-props-data-
+
+      - name: Install dependencies
+        if: steps.gate.outputs.run == 'true'
+        run: pip install -r requirements.txt
+
+      # Full rebuild: stats first. Each league is fail-soft; a feed refusing
+      # a cloud IP (ESPN/Action Network sometimes do) keeps yesterday's data
+      # instead of publishing a broken board.
+      - name: Collect stats (full mode)
+        if: steps.gate.outputs.run == 'true' && steps.gate.outputs.mode == 'full'
+        continue-on-error: true
+        run: |
+          python3 -W ignore scripts/collect.py nba || echo "nba collect failed"
+          python3 -W ignore scripts/nba_advanced.py || echo "nba advanced failed"
+          python3 -W ignore scripts/shots.py || echo "shots failed"
+          python3 -W ignore scripts/collect.py nfl || echo "nfl collect failed"
+          python3 -W ignore scripts/nfl_advanced.py || echo "nfl advanced failed"
+          python3 -W ignore scripts/collect.py ucl || echo "ucl collect failed"
+          python3 -W ignore scripts/ucl_advanced.py || echo "ucl advanced failed"
+
+      - name: Refresh lines, build board, grade
+        if: steps.gate.outputs.run == 'true'
+        continue-on-error: true
+        run: |
+          python3 -W ignore scripts/odds.py || echo "odds failed (keeping previous lines)"
+          python3 -W ignore scripts/props_build.py || echo "props build failed (keeping previous board)"
+          python3 -W ignore scripts/picks_log.py || echo "grading failed"
+
+      - name: Verify the board still renders
+        if: steps.gate.outputs.run == 'true'
+        run: node test-render.js && node test-cow-engine.js
+
+      - name: Commit fresh data (only if it changed)
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          git config user.name "cow-props-bot"
+          git config user.email "cow-props-bot@users.noreply.github.com"
+          git add data.js record.js version.json news_nba.json news_nfl.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No data change; nothing to publish."
+          else
+            git commit -m "data update $(TZ=America/New_York date '+%F %H:%M ET')"
+            git push
+          fi
