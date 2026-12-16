@@ -294,6 +294,24 @@ function askAnswer(q0){
   if(!tm){const codes=[...new Set([...props.flatMap(p=>[p.team,p.opp]),...Object.keys(L().injuries||{}),...(L().ask_players||[]).map(p=>p.team)])];
     tm=codes.find(t=>new RegExp('\\b'+String(t).toLowerCase()+'\\b').test(q))||null;}
   const who=/^(best|top|injuries|leaders?)\b/.test(q)?null:askFindPlayer(q.replace(/\bwemby\b/g,'wembanyama').replace(/\bshai\b/g,'gilgeous alexander').replace(/\bjokic\b/g,'jokic'));
+  if(who && tm && S.lg==='nba' && !/injur/.test(q)){
+    const stat=st||'points';
+    const prop=props.find(x=>String(x.pid)===String(who.pid)&&x.stat===stat&&x.opp===tm)
+      || props.find(x=>String(x.pid)===String(who.pid)&&x.opp===tm);
+    if(prop && prop.h2h && prop.h2h.games){
+      const similar=/similar/.test(q);
+      const lens=/playstyle|style|pace/.test(q)?'style':'defense';
+      const rec=similar&&prop.similar?prop.similar[lens]:prop.h2h;
+      const games=(rec.games||[]).slice(-(n===99?10:n));
+      const w=rec.windows||{};
+      const winTxt=['l3','l5','l10'].filter(k=>w[k]).map(k=>`${k.toUpperCase()} (n=${w[k].n}): ${w[k].pts} pts, ${w[k].reb} reb, ${w[k].ast} ast, ${w[k].tpm} 3pm, ${w[k].pra} PRA, ${w[k].min} min`).join(' · ');
+      const rows=games.slice().reverse().map(g=>`<div class="inj"><span class="s q">${esc(g.season)}</span><div><b>${g.pts} pts</b> ${g.reb} reb ${g.ast} ast ${g.tpm} 3pm ${g.pra} PRA <span class="sub">${g.home?'vs':'@'} ${esc(g.opp)} · ${g.min} min · ${fmtDate(g.date)}</span></div></div>`).join('');
+      const head=similar
+        ? `vs teams similar to ${esc(tm)} (${lens} lens: ${esc(((rec.teams)||[]).join(', '))}), last ${rec.n||0} games, seasons ${esc([...new Set(rec.seasons||[])].join(', ')||'unverified')}. Averaged <b>${rec.avg}</b> ${esc(prop.label)} vs season average ${rec.season_avg}.`
+        : `vs ${esc(tm)}: ${rec.gp||0} past meetings in the 5-year history (seasons ${esc([...new Set(rec.seasons||[])].join(', ')||'unverified')}), averaging <b>${rec.avg}</b> ${esc(prop.label)} in ${rec.min_avg} min.`;
+      return `<div class="panel"><b>${esc(who.player)}</b> ${head}<div class="sub" style="margin:6px 0">${winTxt}</div>${rows||'<div class="sub">No meetings in the 5-year history — unverified, not zero.</div>'}<div class="sub" style="margin-top:6px">Regular season only, ESPN box scores 2021-22 to current.${similar?' Method: '+esc(prop.similar.method||''):''}</div></div>`;
+    }
+  }
   if(who && !/injur/.test(q)){
     const stat=st||(S.lg==='nfl'?'receiving_yards':'points');
     const valsAll=askVals(who,stat);
@@ -331,7 +349,7 @@ function askAnswer(q0){
 }
 
 function viewAsk() {
-  const ex = ['Jalen Brunson points last 10', 'Embiid over 24.5 points last 10 home', 'Naz Reid threes last 15 away', 'best unders today', 'top overs rebounds', 'injuries MIN', 'best assists LAL'];
+  const ex = ['Jalen Brunson points last 10', 'Embiid over 24.5 points last 10 home', 'Naz Reid threes last 15 away', 'best unders today', 'top overs rebounds', 'injuries MIN', 'best assists LAL', 'Wembanyama vs Cleveland last 10', 'Wembanyama vs similar teams'];
   return `<h1>${cowMark(30)}Ask Cow</h1><div class="sub">Ask in plain English. Answers come only from the player logs, lines, model and injury data in this app — today's slate and this season. It won't answer from memory or guess.</div>
   <div style="margin:10px 0;display:flex;gap:8px"><input id="askq" placeholder="e.g. Brunson points last 10 away" value="${esc(ASK.q)}" style="flex:1;max-width:520px"><button class="chip on" data-ask>Ask</button></div>
   <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${ex.map(x => `<button class="chip" data-askex="${esc(x)}">${esc(x)}</button>`).join('')}</div>${ASK.busy ? '<div class="sub">Looking at the data…</div>' : ''}${ASK.err ? `<div class="warn">${esc(ASK.err)}</div>` : ''}${ASK.ai ? `<div class="panel"><div class="sub" style="margin-bottom:6px">Answered by Claude using only this app's data</div><div id="askout" style="white-space:pre-wrap">${esc(ASK.ai)}</div></div>` : (ASK.busy ? '<div class="panel"><div id="askout" style="white-space:pre-wrap"></div></div>' : '')}${ASK.html}`;
