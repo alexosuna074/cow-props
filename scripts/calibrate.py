@@ -24,8 +24,12 @@ def logloss(y, p):
     return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
 
 
+COW_ERA_START = "2026-12-15T05:00:00Z"  # midnight ET Dec 15, 2026; pre-Cow legs never refit Cow's model
+
 def fit(df):
     g = df[df.result.isin(["win", "loss"]) & df.raw.notna() & df.fair.notna()]
+    if "start" in g:  # real log carries game start; synthetic test frames may not
+        g = g[pd.to_datetime(g.start, utc=True, errors="coerce") >= pd.Timestamp(COW_ERA_START)]
     out = {"fitted_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "n": int(len(g)), "min_n": MIN_N, "shrink": DEFAULT_SHRINK, "applied": False}
     if len(g) < 30:
         out["note"] = f"only {len(g)} graded legs with model and market prices; no fit yet (need {MIN_N} to apply)"
