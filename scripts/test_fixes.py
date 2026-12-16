@@ -95,7 +95,8 @@ with tempfile.TemporaryDirectory() as d:
     check("missing actual stat is not graded as win or loss", pd.isna(o2.loc["final-win", "result"]))
 
 # 6. scope reconciles in the built data
-D = json.loads(re.sub(r"^window\.PROP_DATA = |;\s*$", "", (ROOT / "app/data.js").read_text()))
+_data_js = ROOT / "app/data.js" if (ROOT / "app/data.js").exists() else ROOT / "data.js"
+D = json.loads(re.sub(r"^window\.PROP_DATA = |;\s*$", "", _data_js.read_text()))
 for lg, l in D["lg"].items():
     s = l["scope"]
     lhs, rhs = s["scanned"], s["published"] + sum(s["excluded"].values()) + s["unmatched_players"]
@@ -214,6 +215,15 @@ check("star-unverified: still raised when he missed the latest game and no sourc
 
 _pb = (Path(__file__).resolve().parent / "props_build.py").read_text()
 check("injury whitelist in props_build passes src / disagree / x_unavailable through to the cards", '"src": e.get("src")' in _pb and '"disagree": bool(e.get("disagree"))' in _pb and '"x_unavailable"' in _pb)
+
+# Dec 15 card-pick backfill: marks logged rows as picks once, deduped, idempotent
+_bf = pd.DataFrame({"id": [l["id"] for l in PLG.CARD_PICK_BACKFILL] + ["other"], "side": ["over"] * 5, "is_pick": [0, 0, 0, 0, 0]})
+_bf, _n1 = PLG.apply_card_pick_backfill(_bf)
+_bf, _n2 = PLG.apply_card_pick_backfill(_bf)
+check("card-pick backfill marks the 4 Dec 15 card legs, idempotent, no dupes", _n1 == 4 and _n2 == 0 and list(_bf.is_pick) == [1, 1, 1, 1, 0] and len(_bf) == 5)
+_pp = (Path(__file__).resolve().parent / "presented_picks.js").read_text()
+_po = (Path(__file__).resolve().parent / "props_out.py").read_text()
+check("presented picks (Cow's Play + cards) are logged as picks in the pipeline", "cow_play" in _pp and "cow_cards" in _pp and "presented_pick_ids" in _po)
 
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
