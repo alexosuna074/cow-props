@@ -43,16 +43,20 @@ function flagsHtml(p) {
 }
 
 function lineAge(p) {
-  const t = Date.parse(String(p.snap || '').replace(' ', 'T').replace(/(\+00:00)?$/, /Z|\+/.test(String(p.snap)) ? '' : 'Z'));
-  if (!t) return {txt: 'time unknown', stale: true};
-  const mins = Math.round((Date.now() - t) / 60000), txt = mins < 90 ? `${mins} min ago` : `${(mins / 60).toFixed(1)} h ago`;
-  return {txt, stale: mins > 30, mins};
+  /* Per-prop snap when present; Muse-board props carry none, so fall back to
+     the board-level odds snapshot / generated time (the header timestamp). */
+  const meta = ((window.PROP_DATA || {}).meta || {});
+  const raw = p.snap || meta[(p.lg || 'nba') + '_odds_snapshot'] || meta.generated || '';
+  const t = Date.parse(String(raw).replace(' ', 'T').replace(/(\+00:00)?$/, /Z|\+/.test(String(raw)) ? '' : 'Z'));
+  if (!t) return {txt: '', stale: false, mins: null};
+  const mins = Math.max(0, Math.round((Date.now() - t) / 60000)), txt = mins < 90 ? `${mins} min ago` : `${(mins / 60).toFixed(1)} h ago`;
+  return {txt, stale: mins > 30, mins, snap: raw};
 }
 
 /* Per-card freshness: minutes since the line was checked, red past 30. A ticker (app.js) keeps the text current without re-rendering. */
 function ageBadge(p) {
   const a = lineAge(p), mv = p.seen ? ` <span class="mvb" title="First shown at ${num(p.seen.line)}">moved ${num(p.seen.line)} → ${num(p.seen.now)}</span>` : '';
-  return `${typeof watchBadge === 'function' ? watchBadge(p) : ''}<span class="agebadge ${a.stale ? 'old' : ''}" data-snap="${esc(p.snap || '')}">${a.mins == null ? 'line time unknown' : 'line ' + a.txt}</span>${mv}`;
+  return `${typeof watchBadge === 'function' ? watchBadge(p) : ''}${a.mins == null ? '' : `<span class="agebadge ${a.stale ? 'old' : ''}" data-snap="${esc(a.snap || '')}">line ${a.txt}</span>`}${mv}`;
 }
 
 function specBlock(p) {
@@ -61,7 +65,7 @@ function specBlock(p) {
   const rows = [];
   rows.push(`<div style="margin:6px 0">${watchBtn(p)}</div>`);
   rows.push(`<div class="kv"><div><span class="mono">Line · price · book</span><b>${side === 'over' ? 'O' : 'U'} ${num(p.line)} · ${oddsTxt(p, m)} · ${esc(bookTxt(p, side, m))}</b></div>
-    <div><span class="mono">Line checked</span><b class="${age.stale ? 'hr' : ''}">${esc(snapTime(p.lg))} (${age.txt})</b></div>
+    <div><span class="mono">Line checked</span><b class="${age.stale ? 'hr' : 'hg'}">${esc(snapTime(p.lg))}${age.txt ? ` (${age.txt})` : ''}</b></div>
     <div><span class="mono">Gap vs line</span><b class="${g * 100 >= need ? 'hg' : 'hr'}">${g >= 0 ? '+' : ''}${(g * 100).toFixed(0)}% (need ${need}%)</b></div>
     <div><span class="mono">Edge vs price</span><b class="${m.edge > 0 ? 'hg' : 'hr'}">${m.edge >= 0 ? '+' : ''}${(m.edge * 100).toFixed(1)} pts (${Math.round(m.p * 100)}% vs ${Math.round(m.implied * 100)}% implied)</b></div>
     <div><span class="mono">Clearance margin</span><b>${mg.hits ? `${mg.abs} avg past line on ${mg.hits}/${mg.n} hits` : 'no hits last ' + mg.n}</b></div>
@@ -69,8 +73,8 @@ function specBlock(p) {
   if (age.stale) rows.push(`<div class="warn">Line was checked ${age.txt}. Re-check your book: if the number moved, this grade no longer applies.</div>`);
   if (p.seen) rows.push(`<div class="warn">Line moved: first shown at ${num(p.seen.line)}, now ${num(p.seen.now)}.${(p.veto || []).some(w => /moved past/.test(w)) ? ' It is past the trigger, so this leg is demoted and left out of ranked lists.' : ' It still passes the trigger.'}</div>`);
   if (pm) {
-    const d = pm.proj - pm.l10, flag = Math.abs(d) >= 4;
-    rows.push(`<div class="${flag ? 'warn' : 'cap'}" style="margin:6px 0"><b>Projected minutes ${pm.proj}</b>${pm.low != null ? ` <span class="mono">(range ${pm.low} – ${pm.high}: the chance above already averages over this range)</span>` : ''} (last 10: ${pm.l10}${flag ? `; <b>${d > 0 ? '+' : ''}${d.toFixed(1)} min vs L10</b>` : ''})${pm.notes.length ? '<br>' + pm.notes.map(esc).join(' · ') : ''}</div>`);
+    const d = pm.l10 != null ? pm.proj - pm.l10 : 0, flag = pm.l10 != null && Math.abs(d) >= 4;
+    rows.push(`<div class="${flag ? 'warn' : 'cap'}" style="margin:6px 0"><b>Projected minutes ${pm.proj}</b>${pm.low != null ? ` <span class="mono">(range ${pm.low} – ${pm.high}: the chance above already averages over this range)</span>` : ''}${pm.l10 != null ? ` (last 10: ${pm.l10}${flag ? `; <b>${d > 0 ? '+' : ''}${d.toFixed(1)} min vs L10</b>` : ''})` : ''}${(pm.notes || []).length ? '<br>' + pm.notes.map(esc).join(' · ') : ''}</div>`);
   }
   const bits = [];
   if (c.usg) bits.push(`usage ${c.usg}%`);
