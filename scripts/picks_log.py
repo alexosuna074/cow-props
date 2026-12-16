@@ -530,6 +530,77 @@ def grades_payload(df, day=None):
     return out
 
 
+def _read_record(path=None):
+    """Parse a shipped record.js (window.RECORD = {...};) or return None."""
+    try:
+        t = (path or OUT).read_text().strip()
+        t = t[len("window.RECORD = "):].rstrip().rstrip(";") if t.startswith("window.RECORD = ") else t
+        d = json.loads(t)
+        return d if isinstance(d, dict) and not d.get("empty") else None
+    except Exception:
+        return None
+
+
+def _richer_agg(fresh, shipped):
+    """Fresh aggregate wins only when at least as rich (n, then wins):
+    a partial cache missing Dec 15 can never downgrade 4-2 / card 4/4."""
+    f, s = fresh or {"n": 0}, shipped or {"n": 0}
+    return f if (f.get("n", 0), f.get("w", 0)) >= (s.get("n", 0), s.get("w", 0)) else s
+
+
+def merge_record(shipped, fresh):
+    """Merge a fresh summary from a SMALLER log (warm-but-partial Actions
+    cache) into the shipped record.js, or return None to keep shipped.
+
+    Dec 16, 2026 bug: the anti-clobber guard compared only total_logged,
+    so a cache log smaller than the shipped 1,793 silently swallowed
+    tonight's presented picks (pending stayed 10) and would have
+    swallowed tomorrow's grading too — the exact complaint from that
+    morning. Merge rule: shipped archive/history and total_logged are
+    never downgraded (total also keeps heal_record from restoring the
+    seed over the merge); fresh Cow-era aggregates overlay only when
+    richer; pending/recent/actuals union by id (fresh wins, graded ids
+    leave pending). Cold/empty cache or a log with no Cow-era picks
+    (e.g. the samples/ seed) returns None: shipped is kept untouched."""
+    if not shipped or not fresh:
+        return None
+    se = shipped.get("cow_era") or {}
+    fe = fresh.get("cow_era") or {}
+    if not (fe.get("pending_picks") or fe.get("graded") or (fe.get("picks") or {}).get("n")):
+        return None  # no Cow-era rows in this log: cold cache, keep shipped
+    s_pend_ids = {r.get("id") for r in shipped.get("pending") or []}
+    f_pend = fresh.get("pending") or []
+    newer = (any(r.get("id") not in s_pend_ids for r in f_pend)
+             or fe.get("graded", 0) > se.get("graded", 0)
+             or (fe.get("picks") or {}).get("n", 0) > (se.get("picks") or {}).get("n", 0)
+             or (fe.get("model") or {}).get("n", 0) > (se.get("model") or {}).get("n", 0)
+             or fe.get("pending_picks", 0) > se.get("pending_picks", 0))
+    if not newer:
+        return None
+    merged = dict(shipped)
+    era = dict(se)
+    era["since"] = fe.get("since") or se.get("since") or "2026-12-15"
+    for k in ("picks", "card_picks", "full_pass", "model"):
+        era[k] = _richer_agg(fe.get(k), se.get(k))
+    era["graded"] = max(fe.get("graded", 0), se.get("graded", 0))
+    graded_ids = set((fresh.get("actuals") or {}).keys())
+    pend = {r.get("id"): r for r in shipped.get("pending") or []}
+    pend.update({r.get("id"): r for r in f_pend})
+    pend = [r for i, r in pend.items() if i not in graded_ids]
+    era_start = pd.Timestamp("2026-12-15T05:00:00Z")
+    era["pending_picks"] = int(sum(1 for r in pend
+                                    if pd.to_datetime(r.get("start"), utc=True, errors="coerce") >= era_start))
+    merged["cow_era"] = era
+    merged["pending"] = pend
+    recent = {r.get("id"): r for r in shipped.get("recent") or []}
+    recent.update({r.get("id"): r for r in fresh.get("recent") or []})
+    merged["recent"] = sorted(recent.values(), key=lambda r: str(r.get("graded_at") or ""))[-40:]
+    merged["actuals"] = {**(shipped.get("actuals") or {}), **(fresh.get("actuals") or {})}
+    merged["generated"] = fresh.get("generated") or shipped.get("generated")
+    merged["merged_from_log_rows"] = fresh.get("total_logged")
+    return merged
+
+
 def summarize():
     # Self-heal first: if a pre-guard run already clobbered record.js to
     # zero, restore the shipped seed (richest wins, never downgrades).
@@ -587,8 +658,15 @@ def summarize():
                 "pending": json.loads(pend.fillna("").to_json(orient="records")),
                 "actuals": {r.id: (None if pd.isna(r.actual) else float(r.actual)) for r in gr.itertuples() if r.result in ("win", "loss", "push", "void")}}
         if data["total_logged"] < _existing_total():
-            print(f"record.js kept: log has {data['total_logged']} rows, shipped record has {_existing_total()}; cache is still warming up")
-            return
+            # Smaller cache log: never downgrade the shipped archive, but
+            # fresh Cow-era picks/grading must still surface (merge_record).
+            merged = merge_record(_read_record(), data)
+            if merged is None:
+                print(f"record.js kept: log has {data['total_logged']} rows, shipped record has {_existing_total()}; no newer Cow-era picks in cache log")
+                return
+            print(f"record.js merged: log has {data['total_logged']} rows < shipped {_existing_total()}; "
+                  f"Cow-era pending picks {merged['cow_era']['pending_picks']}, graded {merged['cow_era']['graded']} overlaid, archive kept")
+            data = merged
     OUT.write_text("window.RECORD = " + json.dumps(data, separators=(",", ":")) + ";\n")
 
 
