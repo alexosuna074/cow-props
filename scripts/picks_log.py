@@ -297,6 +297,34 @@ def grade():
     return n
 
 
+# Dec 15, 2026 Cow's Cards legs Alejandro pulled from the app (went 4/4).
+# Only headline picks were logged as is_pick then, so the record missed them;
+# Alejandro ordered them added Dec 16. Durable backfill: mark the logged
+# model-side rows as picks wherever the log lives (CI cache included).
+# Lines are the card lines; odds/profit stay at the logged model-side price
+# (Wembanyama logged 31.5/-110, card showed 32.5 — win either way, 39 pts).
+CARD_PICK_BACKFILL = [
+    {"id": "nba-295567-5104157-points", "player": "Victor Wembanyama", "side": "over", "line": 32.5, "actual": 39.0},
+    {"id": "nba-295567-4845367-threes", "player": "Stephon Castle", "side": "over", "line": 1.5, "actual": 3.0},
+    {"id": "nba-295567-3992-pa", "player": "James Harden", "side": "over", "line": 23.5, "actual": 33.0},
+    {"id": "nba-295568-4683678-rebounds", "player": "Scoot Henderson", "side": "over", "line": 2.5, "actual": 4.0},
+]
+
+
+def apply_card_pick_backfill(df):
+    """Mark Dec 15 card legs as picks (dedupe: same row, never a second copy).
+    Returns (df, n_marked). Persists to LOG so the cache keeps it."""
+    n = 0
+    for leg in CARD_PICK_BACKFILL:
+        m = (df.id == leg["id"]) & (df.side == leg["side"])
+        if m.any() and not (df.loc[m, "is_pick"] == 1).all():
+            df.loc[m, "is_pick"] = 1
+            n += int(m.sum())
+    if n and LOG.exists():
+        _atomic(df, LOG)
+    return df, n
+
+
 def _agg(d):
     g = d[d.result.isin(["win", "loss"])]
     if g.empty:
@@ -523,6 +551,9 @@ def summarize():
         data = {"empty": True}
     else:
         df = pd.read_csv(LOG, dtype={"pid": str})
+        df, _bf = apply_card_pick_backfill(df)
+        if _bf:
+            print(f"card-pick backfill: marked {_bf} Dec 15 card legs as picks")
         gr = df[df.result.notna()].copy()
         picks = gr[gr.is_pick == 1]
         pend = df[df.result.isna() & (df.is_pick == 1)]
@@ -535,7 +566,13 @@ def summarize():
         starts = pd.to_datetime(df.start, utc=True, errors="coerce")
         era = df[starts >= era_start]
         era_gr = era[era.result.isin(["win", "loss"])]
+        _card_ids = [leg["id"] for leg in CARD_PICK_BACKFILL]
+        _card_rows = era_gr[era_gr.id.isin(_card_ids)]
         cow_era = {"since": "2026-12-15", "picks": _agg(era_gr[era_gr.is_pick == 1]),
+                   "card_picks": dict(_agg(_card_rows), note="Dec 15, 2026 Cow's Cards legs, added to the record Dec 16 at Alejandro's order; counted in top picks",
+                                      legs=[{"player": leg["player"], "side": leg["side"], "line": leg["line"], "actual": leg["actual"],
+                                             "result": (str(_card_rows[_card_rows.id == leg["id"]].result.iloc[0]) if (_card_rows.id == leg["id"]).any() else None)}
+                                            for leg in CARD_PICK_BACKFILL]),
                    "full_pass": _agg(era_gr[era_gr.full == 1]), "model": _agg(era_gr),
                    "graded": int(len(era_gr)),
                    "pending_picks": int((era.result.isna() & (era.is_pick == 1)).sum())}
