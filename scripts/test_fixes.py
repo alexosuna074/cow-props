@@ -225,5 +225,56 @@ _pp = (Path(__file__).resolve().parent / "presented_picks.js").read_text()
 _po = (Path(__file__).resolve().parent / "props_out.py").read_text()
 check("presented picks (Cow's Play + cards) are logged as picks in the pipeline", "cow_play" in _pp and "cow_cards" in _pp and "presented_pick_ids" in _po)
 
+# Record merge (Dec 16, 2026): smaller CI cache log must surface tonight's
+# presented picks without erasing shipped archive / Dec 15 card record.
+_ship = {"generated": "2026-12-16T16:19:45+00:00", "total_logged": 1793, "graded": 198,
+         "picks": {"n": 6, "w": 4}, "model": {"n": 178, "w": 100}, "by_stat": {"Points": {"n": 50, "w": 30}},
+         "cow_era": {"since": "2026-12-15", "picks": {"n": 6, "w": 4, "roi": 0.221},
+                     "card_picks": {"n": 4, "w": 4, "roi": 0.831, "legs": [{"player": "Victor Wembanyama"}]},
+                     "full_pass": {"n": 1, "w": 0}, "model": {"n": 178, "w": 100}, "graded": 178, "pending_picks": 10},
+         "pending": [{"id": f"old-{i}", "start": "2026-12-17T00:00:00+00:00"} for i in range(10)],
+         "recent": [{"id": "dec15-a", "graded_at": "2026-12-16T05:00:00+00:00", "result": "win"}],
+         "actuals": {"dec15-a": 39.0}}
+_tonight = [{"id": f"tonight-{i}", "start": "2026-12-17T00:30:00+00:00"} for i in range(111)]
+_fresh = {"generated": "2026-12-16T21:00:00+00:00", "total_logged": 1200, "graded": 178,
+          "cow_era": {"since": "2026-12-15", "picks": {"n": 6, "w": 4, "roi": 0.221},
+                      "card_picks": {"n": 4, "w": 4, "roi": 0.831, "legs": [{"player": "Victor Wembanyama"}]},
+                      "full_pass": {"n": 1, "w": 0}, "model": {"n": 178, "w": 100}, "graded": 178, "pending_picks": 111},
+          "pending": _tonight, "recent": _ship["recent"], "actuals": {"dec15-a": 39.0}}
+_m = PLG.merge_record(_ship, _fresh)
+check("merge: smaller log surfaces tonight's presented picks (pending 10 -> 121 union, generated advances)",
+      _m is not None and _m["cow_era"]["pending_picks"] == 121 and len(_m["pending"]) == 121
+      and _m["generated"] == _fresh["generated"] and _m["merged_from_log_rows"] == 1200)
+check("merge: archive + total_logged never downgraded (heal_record cannot restore seed over it)",
+      _m["total_logged"] == 1793 and _m["graded"] == 198 and _m["by_stat"] == _ship["by_stat"] and _m["model"] == _ship["model"])
+check("merge: Dec 15 card_picks 4/4 and top picks 4-2 preserved",
+      _m["cow_era"]["card_picks"]["n"] == 4 and _m["cow_era"]["card_picks"]["w"] == 4
+      and _m["cow_era"]["picks"]["n"] == 6 and _m["cow_era"]["picks"]["w"] == 4)
+# partial cache missing Dec 15 entirely: pending still surfaces, record never downgrades
+_partial = dict(_fresh, cow_era={"since": "2026-12-15", "picks": {"n": 0}, "card_picks": {"n": 0},
+                                 "full_pass": {"n": 0}, "model": {"n": 0}, "graded": 0, "pending_picks": 111},
+                recent=[], actuals={})
+_mp = PLG.merge_record(_ship, _partial)
+check("merge: cache missing Dec 15 still surfaces pending, keeps shipped 4-2 / card 4/4 / model",
+      _mp is not None and _mp["cow_era"]["pending_picks"] == 121 and _mp["cow_era"]["picks"]["w"] == 4
+      and _mp["cow_era"]["card_picks"]["w"] == 4 and _mp["cow_era"]["model"]["n"] == 178 and _mp["cow_era"]["graded"] == 178)
+# tomorrow: tonight's picks grade in the smaller log; graded ids leave pending
+_tom = dict(_fresh, generated="2026-12-17T14:00:00+00:00",
+            cow_era=dict(_fresh["cow_era"], picks={"n": 117, "w": 70}, model={"n": 900, "w": 500},
+                         graded=900, pending_picks=0),
+            pending=[], actuals={**_ship["actuals"], **{f"tonight-{i}": 20.0 for i in range(111)}},
+            recent=_ship["recent"] + [{"id": "tonight-0", "graded_at": "2026-12-17T05:00:00+00:00", "result": "win"}])
+_mt = PLG.merge_record(_m, _tom)
+check("merge: tomorrow's grading surfaces from smaller log, graded picks leave pending",
+      _mt is not None and _mt["cow_era"]["picks"]["n"] == 117 and _mt["cow_era"]["graded"] == 900
+      and _mt["cow_era"]["pending_picks"] == 10 and _mt["total_logged"] == 1793)
+check("merge: cold/empty cache keeps shipped (no Cow-era rows -> None)",
+      PLG.merge_record(_ship, {"total_logged": 20, "cow_era": {"picks": {"n": 0}, "graded": 0, "pending_picks": 0},
+                               "pending": [], "recent": [], "actuals": {}}) is None
+      and PLG.merge_record(_ship, None) is None and PLG.merge_record(None, _fresh) is None)
+check("merge: nothing newer in cache log keeps shipped untouched (no churn)",
+      PLG.merge_record(_ship, dict(_fresh, pending=_ship["pending"],
+                                   cow_era=dict(_fresh["cow_era"], pending_picks=10))) is None)
+
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
