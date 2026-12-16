@@ -335,7 +335,12 @@ def _weekly(gr, df):
     if w.empty:
         return {"n": 0}
     pk = w[w.is_pick == 1]
-    by = w.groupby("label").apply(lambda g: pd.Series({"n": len(g), "pct": float((g.result == "win").mean()), "avg_p": float(g.p.mean())}), include_groups=False)
+    # include_groups needs pandas >= 2.2; local VM ships 2.1.4 (Dec 16, 2026)
+    _f = lambda g: pd.Series({"n": len(g), "pct": float((g.result == "win").mean()), "avg_p": float(g.p.mean())})
+    try:
+        by = w.groupby("label").apply(_f, include_groups=False)
+    except TypeError:
+        by = w.groupby("label").apply(_f)
     by = by[by.n >= 5]
     miss = by.assign(gap=by.avg_p - by.pct).sort_values("gap", ascending=False).head(3)
     return {"n": int(len(w)), "pct": round(float((w.result == "win").mean()), 3), "avg_p": round(float(w.p.mean()), 3), "picks": _agg(pk),
