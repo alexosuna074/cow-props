@@ -518,7 +518,19 @@ def summarize():
         pend = df[df.result.isna() & (df.is_pick == 1)]
         gr["pb"] = pd.cut(gr.p, [0, .5, .55, .6, .65, .7, 1.01], labels=["<50", "50-55", "55-60", "60-65", "65-70", "70+"], right=False)
         gr["fb"] = pd.cut(gr.passes / gr.nfilters.clip(lower=1), [0, .7, .85, 1.01], labels=["<70%", "70-85%", "85%+"], right=False)
+        # Cow era: Alejandro's rule (Dec 15, 2026) — the grade/record that
+        # counts starts today, when Cow took over the picks. Earlier legs
+        # (Ale Lab era) stay in the archive tables below, never in the grade.
+        era_start = pd.Timestamp("2026-12-15T05:00:00Z")  # midnight ET Dec 15
+        starts = pd.to_datetime(df.start, utc=True, errors="coerce")
+        era = df[starts >= era_start]
+        era_gr = era[era.result.isin(["win", "loss"])]
+        cow_era = {"since": "2026-12-15", "picks": _agg(era_gr[era_gr.is_pick == 1]),
+                   "full_pass": _agg(era_gr[era_gr.full == 1]), "model": _agg(era_gr),
+                   "graded": int(len(era_gr)),
+                   "pending_picks": int((era.result.isna() & (era.is_pick == 1)).sum())}
         data = {"generated": now().isoformat(timespec="seconds"), "total_logged": int(len(df)), "graded": int(len(gr)),
+                "cow_era": cow_era,
                 "picks": _agg(picks), "model": _agg(gr), "full_pass": _agg(gr[gr.full == 1]),
                 "by_stat": {k: _agg(g) for k, g in gr.groupby("label")}, "by_side": {k: _agg(g) for k, g in gr.groupby("side")},
                 "by_prob": {str(k): _agg(g) for k, g in gr.groupby("pb", observed=True)}, "by_profile": {str(k): _agg(g) for k, g in gr.groupby("fails") if len(g) >= 5}, "by_band": {f"{int(k)}-{int(k) + 5}": _agg(g) for k, g in gr.groupby("band")}, "by_tier": _by_tier(gr), "by_filters": {str(k): _agg(g) for k, g in gr.groupby("fb", observed=True)},
