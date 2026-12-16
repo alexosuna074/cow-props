@@ -273,6 +273,74 @@ def trigger(vals, proj, line, stat, side):
 
 
 _SH_CACHE = {}
+_HIST = {"rows": None, "by_pid": None, "seasons": []}
+POS_GROUP = {"PG": "G", "SG": "G", "SF": "F", "PF": "F", "C": "C", "G": "G", "F": "F"}
+
+
+def load_history():
+    """5 completed seasons + current-to-date player game logs cached by
+    scripts/collect_history.py (nba/history/player_games_<season>.csv).
+    Returns (rows, rows_by_pid, season_labels) in the same schema as
+    props_data.load_nba_rows; empty frames when the cache is absent so the
+    board build never breaks. Position is ESPN G/F/C in history vs pos5 in
+    current rows; similar_history matches on position group."""
+    if _HIST["rows"] is not None:
+        return _HIST["rows"], _HIST["by_pid"], _HIST["seasons"]
+    from pathlib import Path
+    hist_dir = Path(__file__).resolve().parent.parent / "nba" / "history"
+    frames, seasons = [], []
+    for f in sorted(hist_dir.glob("player_games_*.csv")):
+        try:
+            df = pd.read_csv(f)
+        except Exception:
+            continue
+        if len(df):
+            frames.append(df)
+            seasons.append(int(df.season.iloc[0]))
+    if not frames:
+        _HIST.update(rows=pd.DataFrame(), by_pid={}, seasons=[])
+        return _HIST["rows"], _HIST["by_pid"], _HIST["seasons"]
+    df = pd.concat(frames, ignore_index=True)
+    df = df[df.minutes > 0].copy()
+    df["pra"] = df.points + df.rebounds + df.assists
+    df["pr"] = df.points + df.rebounds
+    df["pa"] = df.points + df.assists
+    df["ra"] = df.rebounds + df.assists
+    df["stocks"] = df.steals + df.blocks
+    out = df.rename(columns={"player_id": "pid", "player": "name", "game_id": "gid"})
+    out["pos"] = out.position.map(lambda x: POS_GROUP.get(str(x), x))
+    out["home"] = out.home_away == "home"
+    out = out.sort_values(["date", "gid"]).reset_index(drop=True)
+    labels = [f"{y-1}-{str(y)[2:]}" for y in sorted(seasons)]
+    _HIST.update(rows=out, by_pid={pid: g.reset_index(drop=True) for pid, g in out.groupby("pid")},
+                 seasons=labels)
+    return _HIST["rows"], _HIST["by_pid"], _HIST["seasons"]
+
+
+def h2h_history(pid, opp, stat):
+    """Player's own past meetings vs tonight's opponent across the 5-year
+    history (regular season). Empty vals when no meetings / no cache."""
+    rows, by_pid, seasons = load_history()
+    empty = {"vals": [], "dates": [], "seasons": [], "gp": 0, "avg": None,
+             "history_seasons": seasons}
+    g = by_pid.get(pid)
+    if g is None or stat not in g:
+        return empty
+    m = g[g.opp == opp].sort_values("date")
+    if not len(m):
+        return empty
+    return {"vals": m[stat].astype(float).tolist(),
+            "dates": m.date.astype(int).tolist(),
+            "seasons": [f"{int(y)-1}-{str(int(y))[2:]}" for y in m.season],
+            "gp": int(len(m)), "avg": round(float(m[stat].mean()), 2),
+            "min_avg": round(float(m.minutes.mean()), 1),
+            "last": [{"date": int(r.date), "season": f"{int(r.season)-1}-{str(int(r.season))[2:]}",
+                      "v": float(getattr(r, stat)), "min": float(r.minutes),
+                      "pts": float(r.points), "reb": float(r.rebounds),
+                      "ast": float(r.assists)} for r in m.tail(3).itertuples()],
+            "games": _game_lines(m.tail(10), stat),
+            "windows": _windows(m, stat),
+            "history_seasons": seasons}
 
 
 def similar_history(opp, primary, stat, my_season, pid, rows, rows_by_pid, season_avg):
@@ -282,7 +350,9 @@ def similar_history(opp, primary, stat, my_season, pid, rows, rows_by_pid, seaso
     key = id(rows_by_pid)
     if _SH_CACHE.get("k") != key:
         _SH_CACHE.clear(); _SH_CACHE["k"] = key
-    sub = rows[(rows.opp == opp) & (rows.pos == primary) & (rows.pid != pid) & (rows.minutes >= 20)]
+    grp = POS_GROUP.get(primary, primary)
+    pos_ok = rows.pos.map(lambda x: POS_GROUP.get(str(x), x)) == grp
+    sub = rows[(rows.opp == opp) & pos_ok & (rows.pid != pid) & (rows.minutes >= 20)]
     sub = sub.sort_values(["date", "pid"], ascending=False, kind="stable")
     out = []
     for r in sub.itertuples():
@@ -301,11 +371,120 @@ def similar_history(opp, primary, stat, my_season, pid, rows, rows_by_pid, seaso
         pm = float(prior.mean())
         if not (0.5 * my_season <= pm <= 2.0 * my_season):
             continue
-        out.append({"name": r.name, "team": r.team, "date": int(r.date), "v": float(getattr(r, stat)), "avg": round(pm, 1)})
+        out.append({"name": r.name, "team": r.team, "date": int(r.date), "v": float(getattr(r, stat)), "avg": round(pm, 1),
+                    "season": (f"{int(r.season)-1}-{str(int(r.season))[2:]}" if "season" in rows else None)})
         if len(out) >= 10:
             break
     out.reverse()
     if not out:
         return {"n": 0, "ratio": None, "last3": [], "low_conf": True}
     ratio = sum(x["v"] for x in out) / max(sum(x["avg"] for x in out), 1e-9)
-    return {"n": len(out), "ratio": float(ratio), "last3": out[-3:], "low_conf": len(out) < 10}
+    return {"n": len(out), "ratio": float(ratio), "last3": out[-3:], "low_conf": len(out) < 10,
+            "seasons": sorted({x["season"] for x in out if x.get("season")})}
+
+
+def _game_lines(m, stat):
+    return [{"date": int(r.date), "season": f"{int(r.season)-1}-{str(int(r.season))[2:]}",
+             "opp": r.opp, "home": bool(r.home), "v": float(getattr(r, stat)),
+             "min": float(r.minutes), "pts": float(r.points), "reb": float(r.rebounds),
+             "ast": float(r.assists), "tpm": float(r.threes), "pra": float(r.pra)}
+            for r in m.itertuples()]
+
+
+def _windows(m, stat):
+    """L3/L5/L10 averages (actual n labeled when fewer meetings exist)."""
+    out = {}
+    for n in (3, 5, 10):
+        w = m.tail(n)
+        out[f"l{n}"] = {"n": int(len(w)),
+                        **{k: round(float(w[c].mean()), 2) for k, c in
+                           (("min", "minutes"), ("pts", "points"), ("reb", "rebounds"),
+                            ("ast", "assists"), ("tpm", "threes"), ("pra", "pra"),
+                            ("v", stat))}}
+    return out
+
+
+_SIM = {"teams": None}
+
+
+def team_profiles():
+    """Current-season team style/defense profile derived from the 5-year
+    history box scores (possessions, 3pt rate, blocks, def-reb share,
+    points allowed per 100 poss). Cached; {} when no history."""
+    if _SIM["teams"] is not None:
+        return _SIM["teams"]
+    rows, _, seasons = load_history()
+    if not len(rows):
+        _SIM["teams"] = {}
+        return {}
+    cur = rows[rows.season == rows.season.max()]
+    tg = cur.groupby(["gid", "team"]).agg(
+        fga=("fieldGoalsAttempted", "sum"), fta=("freeThrowsAttempted", "sum"),
+        orb=("offensiveRebounds", "sum"), tov=("turnovers", "sum"),
+        tpa=("threePointFieldGoalsAttempted", "sum"), blk=("blocks", "sum"),
+        drb=("defensiveRebounds", "sum"), pts=("points", "sum"),
+        opp=("opp", "first")).reset_index()
+    tg["poss"] = tg.fga + 0.44 * tg.fta - tg.orb + tg.tov
+    prof = {}
+    for team, g in tg.groupby("team"):
+        against = tg[tg.opp == team]
+        prof[team] = {
+            "pace": round(float(g.poss.mean()), 1),
+            "tpa_rate": round(float(g.tpa.sum() / max(g.fga.sum(), 1)), 3),
+            "blk": round(float(g.blk.mean()), 2),
+            "drb_share": round(float(g.drb.sum() / max(g.drb.sum() + against.orb.sum(), 1)), 3),
+            "def_rtg": round(float(against.pts.sum() / max(against.poss.sum(), 1) * 100), 1),
+            "games": int(len(g))}
+    ranked = sorted(prof, key=lambda t: prof[t]["def_rtg"])
+    for i, t in enumerate(ranked):
+        prof[t]["def_rank"] = i + 1     # 1 = best defense (fewest pts/100)
+    _SIM["teams"] = prof
+    return prof
+
+
+def similar_teams(opp, k=6):
+    """Two lenses: (a) similar ranked defense = nearest by current-season
+    defensive rating (pts allowed/100 poss from history box scores);
+    (b) similar playstyle = nearest by z-scored pace, 3pt rate, blocks/g
+    (rim protection), defensive-rebound share."""
+    prof = team_profiles()
+    if opp not in prof:
+        return {"defense": [], "style": [], "profile": None, "method": "unverified: no team profile"}
+    feats = ["pace", "tpa_rate", "blk", "drb_share"]
+    mu = {f: float(np.mean([p[f] for p in prof.values()])) for f in feats}
+    sd = {f: float(np.std([p[f] for p in prof.values()])) or 1.0 for f in feats}
+    z = lambda t: np.array([(prof[t][f] - mu[f]) / sd[f] for f in feats])
+    others = [t for t in prof if t != opp]
+    defense = sorted(others, key=lambda t: abs(prof[t]["def_rtg"] - prof[opp]["def_rtg"]))[:k]
+    style = sorted(others, key=lambda t: float(np.linalg.norm(z(t) - z(opp))))[:k]
+    return {"defense": defense, "style": style, "profile": prof[opp],
+            "profiles": {t: prof[t] for t in set(defense + style)},
+            "method": ("defense lens: nearest current-season defensive rating "
+                       "(pts allowed/100 poss, history box scores); style lens: "
+                       "nearest z-scored pace + 3pt rate + blocks/g + def-reb share")}
+
+
+def similar_teams_history(pid, opp, stat, season_avg):
+    """Player's last 10 games vs teams similar to tonight's opponent, both
+    lenses, with averages vs his current season average. Sample labeled."""
+    rows, by_pid, seasons = load_history()
+    sim = similar_teams(opp)
+    g = by_pid.get(pid)
+    out = {"method": sim["method"], "profile": sim["profile"],
+           "history_seasons": seasons}
+    for lens in ("defense", "style"):
+        teams = sim[lens]
+        rec = {"teams": teams, "n": 0, "games": [], "avg": None,
+               "season_avg": round(float(season_avg), 2) if season_avg is not None else None,
+               "ratio": None, "seasons": []}
+        if g is not None and teams and stat in g:
+            m = g[g.opp.isin(teams)].sort_values("date").tail(10)
+            if len(m):
+                rec.update(n=int(len(m)), games=_game_lines(m, stat),
+                           avg=round(float(m[stat].mean()), 2),
+                           windows=_windows(m, stat),
+                           seasons=sorted({f"{int(y)-1}-{str(int(y))[2:]}" for y in m.season}),
+                           ratio=(round(float(m[stat].mean() / season_avg), 3)
+                                  if season_avg else None))
+        out[lens] = rec
+    return out
