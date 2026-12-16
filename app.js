@@ -313,20 +313,23 @@ function healthHtml(R) {
    5 + ROI*10 (breakeven = 5), clamped 1-10. Small samples labeled. */
 function cowGrade(R) {
   R = R || window.RECORD || {};
+  R = R.cow_era || {since: '2026-12-15', picks: {n: 0}, full_pass: {n: 0}, model: {n: 0}, pending_picks: 0};
   const part = x => x && x.n ? Math.max(1, Math.min(10, 5 + (x.roi || 0) * 10)) : null;
   const p = part(R.picks), f = part(R.full_pass), m = part(R.model);
   const parts = [[p, .4], [f, .3], [m, .3]].filter(([v]) => v != null);
   if (!parts.length) return null;
   const w = parts.reduce((a, [, x]) => a + x, 0);
   return {grade: parts.reduce((a, [v, x]) => a + v * x, 0) / w, p, f, m,
-          n: (R.picks || {}).n || 0, graded: R.graded || 0};
+          n: (R.picks || {}).n || 0, graded: R.graded || 0, era: R};
 }
 function cowGradeHtml() {
-  const G = cowGrade(); if (!G) return '';
-  const R = window.RECORD || {};
+  const G = cowGrade();
+  const R = (window.RECORD || {}).cow_era || {since: '2026-12-15', picks: {n: 0}, full_pass: {n: 0}, model: {n: 0}, pending_picks: 0};
+  if (!G) return `<div class="panel" style="margin:14px 0;border-color:var(--amber,#d9a441)"><h2>Cow Props grade: starts today</h2>
+  <div class="sub">The record that counts starts <b>Dec 15, 2026</b> — Cow's picks only. Everything before that was the old model and does not count toward this grade. Tonight's Cow picks are logged${R.pending_picks ? ' (' + R.pending_picks + ' pending)' : ''} and grade from the official box scores after the games.</div></div>`;
   const cell = (label, v, x) => `<div><span class="mono">${label}</span><b>${v == null ? '–' : v.toFixed(1) + '/10'}</b><div class="sub">${x && x.n ? x.w + '-' + (x.n - x.w) + ' · ROI ' + (x.roi * 100).toFixed(1) + '%' : 'no graded legs yet'}</div></div>`;
   const verdict = G.grade >= 8 ? 'Elite — the record backs the talk.' : G.grade >= 6.5 ? 'Good — winning, not proven yet.' : G.grade >= 5 ? 'Around breakeven — the record has not earned trust yet.' : 'Below breakeven — judge it by this number, not the pitch.';
-  return `<div class="panel" style="margin:14px 0;border-color:var(--amber,#d9a441)"><h2>Cow Props grade: ${G.grade.toFixed(1)}/10</h2>
+  return `<div class="panel" style="margin:14px 0;border-color:var(--amber,#d9a441)"><h2>Cow Props grade: ${G.grade.toFixed(1)}/10 <span class="sub">(since Dec 15, 2026 — Cow's picks only)</span></h2>
   <div class="sub">${verdict} Graded from official box scores, flat $10 at logged prices. ${G.n < 50 ? 'Top-pick sample is only ' + G.n + ' legs — this grade will move a lot until it is a few hundred.' : ''}</div>
   <div class="kv" style="margin-top:10px">${cell('Top picks (40%)', G.p, R.picks)}${cell('Full-pass legs (30%)', G.f, R.full_pass)}${cell('Whole model (30%)', G.m, R.model)}</div>
   <div class="sub" style="margin-top:8px">How it is scored: each part starts at 5/10 for breakeven and moves 1 point per 10% ROI. Full breakdown in the Record tab.</div></div>`;
@@ -339,7 +342,7 @@ function viewRec() {
   if (R.empty || !R.graded) return `<h1>Record</h1>${cowGradeHtml()}${myBetsHtml()}${weeklyHtml(R)}${healthHtml(R)}<h2 style="margin-top:22px">Model record</h2><div class="sub">Every night the app logs its recommended side on every prop before tip (frozen at game start), then grades it from the official box score after the game. This is the real test of whether the filters and model beat the market.</div>
   <div class="panel" style="margin-top:16px"><h2>No graded picks yet</h2><div class="sub">${R.total_logged || 0} props are logged and waiting. The first results appear after tonight's games finish and the 5 AM stats refresh runs. Until there are a few hundred graded picks, treat any record as noise.</div></div>`;
   const P = R.picks || {}, M = R.model || {};
-  return `<h1>Record</h1>${cowGradeHtml()}${myBetsHtml()}${weeklyHtml(R)}${healthHtml(R)}<h2 style="margin-top:22px">Model record</h2><div class="sub">Graded from official box scores. Pushes and DNPs are excluded. Flat $10 at the price logged before tip. Small samples are noise — judge after a few hundred picks.</div>
+  return `<h1>Record</h1>${cowGradeHtml()}${myBetsHtml()}${weeklyHtml(R)}${healthHtml(R)}<h2 style="margin-top:22px">Pre-Cow archive (before Dec 15, 2026 — does not count toward the grade)</h2><div class="sub">Graded from official box scores. Pushes and DNPs are excluded. Flat $10 at the price logged before tip. Small samples are noise — judge after a few hundred picks.</div>
   <div class="grid2" style="margin-top:16px"><div class="panel"><h2>Top-5 picks</h2><div class="kv"><div><span class="mono">Record</span><b>${P.n ? P.w + '-' + (P.n - P.w) : '–'}</b></div><div><span class="mono">ROI</span><b class="${(P.roi || 0) >= 0 ? 'hg' : 'hr'}">${P.n ? (P.roi * 100).toFixed(1) + '%' : '–'}</b></div></div></div>
   <div class="panel"><h2>Whole model (every prop)</h2><div class="kv"><div><span class="mono">Hit rate vs model said</span><b>${M.n ? Math.round(M.pct * 100) + '% vs ' + Math.round(M.avg_p * 100) + '%' : '–'}</b></div><div><span class="mono">ROI</span><b class="${(M.roi || 0) >= 0 ? 'hg' : 'hr'}">${M.n ? (M.roi * 100).toFixed(1) + '%' : '–'}</b></div></div></div>
   ${tbl('Model probability bucket (calibration)', R.by_prob)}${tbl('Filters passed', R.by_filters)}${tbl('Filter profile (which filters failed; 5+ legs)', R.by_profile || {})}${tbl('Veto tier (all-pass vs capped vs excluded)', R.by_tier || {})}${tbl('Score band', R.by_band || {})}${tbl('By market', R.by_stat)}${tbl('By side', R.by_side)}</div>
