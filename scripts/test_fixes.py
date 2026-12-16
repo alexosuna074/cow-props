@@ -276,5 +276,22 @@ check("merge: nothing newer in cache log keeps shipped untouched (no churn)",
       PLG.merge_record(_ship, dict(_fresh, pending=_ship["pending"],
                                    cow_era=dict(_fresh["cow_era"], pending_picks=10))) is None)
 
+# run 57 regression: cache log with MORE rows but poorer aggregates must
+# still merge, never overwrite shipped picks 4-2 / model 100/178
+_divergent = dict(_fresh, total_logged=1801,
+                  cow_era={"since": "2026-12-15", "picks": {"n": 5, "w": 4, "roi": 0.444},
+                           "card_picks": {"n": 4, "w": 4, "roi": 0.805},
+                           "full_pass": {"n": 0}, "model": {"n": 183, "w": 82},
+                           "graded": 183, "pending_picks": 115})
+_md = PLG.merge_record(_ship, _divergent)
+check("merge: divergent larger log cannot downgrade picks 4-2 / model 100/178 / full-pass",
+      PLG._record_needs_merge(_ship, _divergent) and _md is not None
+      and _md["cow_era"]["picks"]["n"] == 6 and _md["cow_era"]["picks"]["w"] == 4
+      and _md["cow_era"]["model"]["n"] == 178 and _md["cow_era"]["model"]["w"] == 100
+      and _md["cow_era"]["full_pass"]["n"] == 1 and _md["total_logged"] == 1793
+      and _md["cow_era"]["pending_picks"] == 121)
+check("merge: genuinely richer fresh record needs no merge (normal overwrite)",
+      not PLG._record_needs_merge(_ship, dict(_fresh, total_logged=2000)))
+
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
