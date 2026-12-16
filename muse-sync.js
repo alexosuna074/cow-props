@@ -14,8 +14,16 @@
   var L = D.lg.nba;
   /* Normalize Muse props to the fields web views read (derived, not invented:
      passes/fails counted from the Muse chips themselves). */
+  /* History (h2h/similar) is pipeline-built from the 5-year dataset; carry
+     it onto Muse props by player+stat+opponent so the panel survives sync. */
+  var hist = {};
+  (L.props || []).forEach(function (p) {
+    if (p.h2h && p.h2h.games) hist[p.pid + '|' + p.stat + '|' + p.opp] = p;
+  });
   B.props.forEach(function (p) {
     p.dates = p.dates || [];
+    var hp = hist[p.pid + '|' + p.stat + '|' + p.opp];
+    if (hp) { p.h2h = hp.h2h; p.similar = hp.similar; p.ctx = p.ctx || {}; if (hp.ctx && hp.ctx.cohort) p.ctx.cohort = hp.ctx.cohort; }
     if (!p.h2h) p.h2h = {vals: []};
     if (!p.ladder) p.ladder = [];
     p.q = !!p.q;
