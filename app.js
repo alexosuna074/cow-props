@@ -333,6 +333,7 @@ function cowGradeHtml() {
   return `<div class="panel" style="margin:14px 0;border-color:var(--amber,#d9a441)"><h2>Cow Props grade: ${G.grade.toFixed(1)}/10 <span class="sub">(since Dec 15, 2026 — Cow's picks only)</span></h2>
   <div class="sub">${verdict} Graded from official box scores, flat $10 at logged prices. ${G.n < 50 ? 'Top-pick sample is only ' + G.n + ' legs — this grade will move a lot until it is a few hundred.' : ''}</div>
   <div class="kv" style="margin-top:10px">${cell('Top picks (40%)', G.p, R.picks)}${cell('Full-pass legs (30%)', G.f, R.full_pass)}${cell('Whole model (30%)', G.m, R.model)}</div>
+  ${R.card_picks && R.card_picks.n ? `<div class="sub" style="margin-top:8px">Includes the Dec 15 Cow's Cards legs (${R.card_picks.w}-${R.card_picks.n - R.card_picks.w}: ${(R.card_picks.legs || []).map(l => esc(l.player) + ' ' + l.side + ' ' + l.line + ' → ' + l.actual).join(', ')}), counted in top picks. Every leg the app presents as a pick — Cow's Play and Cow's Cards included — is logged and graded.</div>` : ''}
   <div class="sub" style="margin-top:8px">How it is scored: each part starts at 5/10 for breakeven and moves 1 point per 10% ROI. Full breakdown in the Record tab.</div></div>`;
 }
 
