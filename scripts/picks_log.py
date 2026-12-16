@@ -311,18 +311,42 @@ CARD_PICK_BACKFILL = [
     # Added Dec 16 at Alejandro's order: presented in the app/agreed card
     # earlier Dec 15, dropped pre-tip after Harper ruled out; still counts.
     {"id": "nba-295567-4592479-pra", "player": "Julian Champagnie", "side": "under", "line": 17.5, "actual": 12.0},
+    # Added Dec 16: Alejandro supplied the line ("His line was 7.5 he got
+    # 6 you gave it to me"). Carter Bryant final Dec 15: 5 pts / 3 reb /
+    # 3 ast, so Reb+Ast = 6. No recorded odds exist for this leg (no Dec 15
+    # Carter Bryant prop rows in the log/odds history): odds stay unknown,
+    # excluded from ROI/profit, counts in win-loss only. No row existed, so
+    # apply_card_pick_backfill inserts one (insert=True).
+    {"id": "nba-295567-5061568-ra", "player": "Carter Bryant", "side": "under", "line": 7.5, "actual": 6.0,
+     "stat": "ra", "label": "Reb+Ast", "insert": True, "odds_unknown": True},
 ]
 
 
 def apply_card_pick_backfill(df):
     """Mark Dec 15 card legs as picks (dedupe: same row, never a second copy).
+    Legs with insert=True and no logged row (Carter Bryant under 7.5 Reb+Ast:
+    user-supplied line, actual 6, odds unknown) get one synthetic graded row
+    so they count in win-loss; odds/profit10 stay NaN, never invented.
     Returns (df, n_marked). Persists to LOG so the cache keeps it."""
     n = 0
     for leg in CARD_PICK_BACKFILL:
         m = (df.id == leg["id"]) & (df.side == leg["side"])
-        if m.any() and not (df.loc[m, "is_pick"] == 1).all():
-            df.loc[m, "is_pick"] = 1
-            n += int(m.sum())
+        if m.any():
+            if not (df.loc[m, "is_pick"] == 1).all():
+                df.loc[m, "is_pick"] = 1
+                n += int(m.sum())
+        elif leg.get("insert"):
+            row = {c: None for c in df.columns}
+            row.update({"logged_at": "2026-12-15T16:22:04+00:00", "lg": "nba", "id": leg["id"],
+                        "start": "2026-12-16T01:00:00.000Z", "player": leg["player"], "pid": "5061568",
+                        "team": "SA", "opp": "CLE", "stat": leg["stat"], "label": leg["label"],
+                        "side": leg["side"], "line": leg["line"], "odds": None, "book": None,
+                        "full": 0, "is_pick": 1, "result": "win" if leg["actual"] < leg["line"] else "loss",
+                        "actual": leg["actual"], "profit10": None,
+                        "graded_at": "2026-12-16T17:30:00+00:00",
+                        "reason": "card_backfill_user_supplied_line_odds_unknown"})
+            df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+            n += 1
     if n and LOG.exists():
         _atomic(df, LOG)
     return df, n
@@ -332,8 +356,10 @@ def _agg(d):
     g = d[d.result.isin(["win", "loss"])]
     if g.empty:
         return {"n": 0}
-    return {"n": int(len(g)), "w": int((g.result == "win").sum()), "pct": round(float((g.result == "win").mean()), 3), "profit10": round(float(g.profit10.sum()), 2),
-            "roi": round(float(g.profit10.sum() / (10 * len(g))), 3), "avg_p": round(float(g.p.mean()), 3)}
+    priced = g[g.profit10.notna()]  # odds-unknown backfill legs count in W-L, never in ROI
+    return {"n": int(len(g)), "w": int((g.result == "win").sum()), "pct": round(float((g.result == "win").mean()), 3), "profit10": round(float(priced.profit10.sum()), 2),
+            "roi": round(float(priced.profit10.sum() / (10 * len(priced))), 3) if len(priced) else 0.0,
+            "roi_n": int(len(priced)), "avg_p": round(float(g.p.mean()), 3) if g.p.notna().any() else 0.0}
 
 
 def _clv_one(g):
@@ -666,9 +692,10 @@ def summarize():
         cow_era = {"since": "2026-12-15", "picks": _agg(era_gr[era_gr.is_pick == 1]),
                    "card_picks": dict(_agg(_card_rows), note="Dec 15, 2026 Cow's Cards legs, added to the record Dec 16 at Alejandro's order; counted in top picks",
                                       legs=[{"player": leg["player"], "side": leg["side"], "line": leg["line"], "actual": leg["actual"],
+                                             "stat": leg.get("label"), "odds_unknown": bool(leg.get("odds_unknown")),
                                              "result": (str(_card_rows[_card_rows.id == leg["id"]].result.iloc[0]) if (_card_rows.id == leg["id"]).any() else None)}
                                             for leg in CARD_PICK_BACKFILL]),
-                   "full_pass": _agg(era_gr[era_gr.full == 1]), "model": _agg(era_gr),
+                   "full_pass": _agg(era_gr[era_gr.full == 1]), "model": _agg(era_gr[era_gr.reason.fillna("") != "card_backfill_user_supplied_line_odds_unknown"]),
                    "graded": int(len(era_gr)),
                    "pending_picks": int((era.result.isna() & (era.is_pick == 1)).sum())}
         data = {"generated": now().isoformat(timespec="seconds"), "total_logged": int(len(df)), "graded": int(len(gr)),
