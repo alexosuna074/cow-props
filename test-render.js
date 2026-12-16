@@ -30,7 +30,7 @@ for (const f of scripts) {
   try { vm.runInContext(fs.readFileSync(f, 'utf8'), sandbox, {filename: f}); }
   catch (e) { errors++; console.log('LOAD FAIL', f, e.message); }
 }
-const views = ['top', 'cards', 'alerts', 'build', 'ask', 'pg', 'browse', 'games', 'def', 'match', 'inj', 'steam', 'sim', 'rec', 'tracker', 'bank', 'clv', 'grades'];
+const views = ['top', 'cards', 'alerts', 'build', 'ask', 'pg', 'browse', 'games', 'def', 'match', 'inj', 'steam', 'sim', 'rec', 'tracker', 'bank', 'clv', 'grades', 'more'];
 for (const lg of ['nba', 'nfl', 'ucl']) {
   for (const v of views) {
     try {
@@ -44,7 +44,7 @@ for (const lg of ['nba', 'nfl', 'ucl']) {
 }
 vm.runInContext("S.lg='nba'; S.view='top'; render();", sandbox);
 const top = els['#view'].innerHTML;
-for (const needle of ["Cow's picks", "Cow's verdict", 'Matchup', 'Play ', 'Watch list']) {
+for (const needle of ['Tonight', 'Best picks', 'Watch list', 'Filters']) {
   const good = top.includes(needle); if (!good) errors++;
   console.log((good ? 'PASS ' : 'FAIL ') + 'top view contains "' + needle + '"');
 }
