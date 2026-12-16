@@ -177,13 +177,16 @@ _td = Path(tempfile.mkdtemp()); (_td / "picks").mkdir()
 _old = PLG.ROOT; PLG.ROOT = _td
 try:
     rg = np.random.default_rng(3); nn = 60
-    wk = pd.DataFrame({"start": [(pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=2)).isoformat()] * nn, "tier": [0] * 30 + [1] * 20 + [2] * 10, "tier_label": ["Clean"] * 30 + ["Capped"] * 20 + ["Excluded"] * 10,
+    wk = pd.DataFrame({"start": [max(pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=2), pd.Timestamp("2026-12-15T12:00:00Z")).isoformat()] * nn, "tier": [0] * 30 + [1] * 20 + [2] * 10, "tier_label": ["Clean"] * 30 + ["Capped"] * 20 + ["Excluded"] * 10,
                        "score": [85.0] * 30 + [65.0] * 20 + [50.0] * 10, "p": np.r_[np.full(30, 0.62), np.full(20, 0.55), np.full(10, 0.52)], "profit10": [9.1] * 40 + [-10.0] * 20,
                        "result": ["win"] * 20 + ["loss"] * 10 + ["win"] * 10 + ["loss"] * 10 + ["win"] * 2 + ["loss"] * 8})
     wr = PLG.weekly_report(wk)
     check("weekly report: hit rate by tier, score band and model-vs-actual probability bins", set(wr["by_tier"]) >= {"Clean / minor fail (no cap)", "Capped (Tier B)", "Excluded (Tier A)"} and "80-89 (clean)" in wr["by_score"] and wr["by_prob"])
     check("weekly report: the clean tier hit 67% and says so", abs(wr["by_tier"]["Clean / minor fail (no cap)"]["pct"] - 20 / 30) < 0.01 and (_td / "picks" / "weekly_report.md").exists())
     check("weekly report: shrink stays 0.5 and refit is not offered below 300 graded legs", wr["shrink"] == 0.5 and wr["refit_needs"] == 240 and not wr["shrink_applied"])
+    pre = wk.copy(); pre["start"] = "2026-12-14T23:00:00Z"  # pre-Cow era: must count nowhere
+    wr2 = PLG.weekly_report(pd.concat([wk, pre], ignore_index=True))
+    check("weekly report: pre-Cow legs excluded from era count and refit countdown", wr2["n_all_graded"] == wr["n_all_graded"] and wr2["refit_needs"] == wr["refit_needs"] and wr2["n_week"] == wr["n_week"])
 finally:
     PLG.ROOT = _old
 
