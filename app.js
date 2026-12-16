@@ -53,20 +53,46 @@ function renderSlip() {
   const corr = Object.values(games).some(n => n > 1), st = SLIP.stake, ev = prob * st * (dec - 1) - (1 - prob) * st;
   const am = dec >= 2 ? '+' + Math.round((dec - 1) * 100) : '-' + Math.round(100 / (dec - 1));
   box.innerHTML = legs.map(({p, side, lg}) => `<div class="leg"><span class="sidebadge ${side === 'over' ? 'o' : 'u'}">${side.toUpperCase()}</span><div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)} · model ${Math.round(p.m[side].p * 100)}%</s>${corrBadge(p, legs)}</div><b class="odds">${fmtOdds(p.m[side].odds)}</b><button class="x2" data-unslip="${esc(legKey(lg, p.id, side))}" aria-label="Remove leg">×</button></div>`).join('') +
-    `<div class="ctl"><span class="sub">Stake $</span><input id="stake" type="number" min="1" value="${num(st)}"></div><div class="kv"><div><span class="mono">Combined</span><b>${legs.length > 1 ? am : fmtOdds(legs[0].p.m[legs[0].side].odds)}</b></div><div><span class="mono">Pays</span><b>$${(st * dec).toFixed(2)}</b></div><div><span class="mono">${legs.length > 1 ? 'Chance all hit (adjusted)' : 'Est. true prob'}</span><b>${pct(prob, 1)}</b></div><div><span class="mono">Model EV</span><b class="${ev >= 0 ? 'hg' : 'hr'}">${ev >= 0 ? '+' : '−'}$${Math.abs(ev).toFixed(2)}</b></div></div>` +
+    `<div class="ctl"><span class="sub">Stake $</span><input id="stake" type="number" min="1" value="${num(st)}"></div><div class="kv"><div><span class="mono">Combined</span><b>${legs.length > 1 ? am : fmtOdds(legs[0].p.m[legs[0].side].odds)}</b></div><div><span class="mono">Pays</span><b>$${(st * dec).toFixed(2)}</b></div><div><span class="mono">${legs.length > 1 ? 'Chance all hit (adjusted)' : 'Chance it hits'}</span><b>${pct(prob, 1)}</b></div><div><span class="mono">Expected value</span><b class="${ev >= 0 ? 'hg' : 'hr'}">${ev >= 0 ? '+' : '−'}$${Math.abs(ev).toFixed(2)}</b></div></div>` +
     corrBlock(legs, st) +
     '<div class="ctl"><span class="sub">Odds you actually got (optional)</span><input id="betodds" type="number" inputmode="numeric" placeholder="e.g. +264 or -110" style="width:96px"></div><div class="sub" style="margin-top:4px">Prices shown are the best posted per leg; your book may differ, so enter your real odds.</div><button class="chip on" data-logbet style="margin-top:10px">Log this bet</button> <button class="chip" data-clearslip style="margin-top:10px">Clear slip</button>';
   box.insertAdjacentHTML('beforeend', slipExtras(legs));
 }
 
 /* ---------------------------------------------------------------- chrome */
-/* Six simple tabs; the rest sit one tap away in a small row under the tab they belong to. */
-const GROUPS = [['top', 'Picks', [['top', 'Picks']]], ['cards', "Cow's Cards", [['cards', "Cow's Cards"]]], ['build', 'Parlay', [['build', 'Parlay']]], ['ask', 'Ask Cow', [['ask', 'Ask Cow']]],
-  ['pg', 'Players', [['pg', 'Search a player'], ['browse', 'Full board']]], ['games', 'Games', [['games', 'Lines'], ['def', 'Defense'], ['match', 'Matchups'], ['inj', 'Injuries'], ['steam', 'Line moves'], ['sim', 'Simulator']]], ['alerts', 'Alerts', [['alerts', 'Alerts']]], ['rec', 'Record', [['rec', 'Record'], ['tracker', 'Tracker'], ['bank', 'Bankroll'], ['clv', 'Closing lines'], ['grades', "Yesterday's grades"]]]];
-const subNav = () => { const g = GROUPS.find(x => x[2].some(k => k[0] === S.view)); return g && g[2].length > 1 ? `<div class="subnav">${g[2].map(([k, n]) => `<button class="${S.view === k ? 'on' : ''}" data-view="${k}">${n}</button>`).join('')}</div>` : ''; };
+/* Minimal nav (Dec 15, 2026): five plain tabs. Everything else lives under
+   More with a one-line plain-English description; no view was removed. */
+const MORE_LINKS = [
+  ['browse', 'All props', 'Every posted line tonight, searchable and filterable.'],
+  ['build', 'Build a parlay', 'Pick your own legs and see the combined odds and chance.'],
+  ['games', 'Games & lines', 'Spreads, totals and moneylines, game by game.'],
+  ['alerts', 'Alerts', 'Late news: scratches, starters and line moves that change a pick.'],
+  ['inj', 'Injuries', 'Who is out or questionable for tonight\'s teams.'],
+  ['match', 'Best matchups', 'Legs where the opponent is soft for that player\'s position.'],
+  ['def', 'Team defense', 'How each team defends every position (softest = best to attack).'],
+  ['steam', 'Line moves', 'Which lines moved since they opened, and which way.'],
+  ['sim', 'Simulator', 'Test a parlay against simulated game outcomes.'],
+  ['rec', 'Record', 'How Cow\'s picks have actually done, graded from box scores.'],
+  ['tracker', 'My bets', 'Bets you logged and how they settled.'],
+  ['bank', 'Bankroll', 'Stake sizing and your betting balance over time.'],
+  ['clv', 'Did we beat the closing line?', 'Whether picks got a better number than the line at tip.'],
+  ['grades', "Yesterday's grades", 'Yesterday\'s picks, leg by leg: hit or miss.'],
+];
+const GROUPS = [['top', 'Tonight', ['top']], ['cards', 'Cards', ['cards']], ['pg', 'Players', ['pg']],
+  ['ask', 'Ask Cow', ['ask']], ['more', 'More', ['more', ...MORE_LINKS.map(x => x[0])]]];
+function viewMore() {
+  const badge = typeof unseenAlerts === 'function' ? unseenAlerts().length : 0;
+  const links = S.lg === 'ucl'
+    ? [['games', 'Games & lines', 'Champions League spreads, totals and moneylines.'],
+       ['alerts', 'Alerts', 'Late news that changes a pick.']]
+    : MORE_LINKS;
+  return `<h1>More</h1><div class="sub">Everything else, in plain English. The five tabs up top are all you need most nights.</div>
+  <div class="morelist">${links.map(([k, n, d]) => `<button class="moreitem" data-view="${k}"><span class="moretitle">${esc(n)}${k === 'alerts' && badge ? ` <span class="navbadge">${badge}</span>` : ''}</span><span class="sub">${esc(d)}</span><span class="morechev">›</span></button>`).join('')}</div>
+  <p class="sub" style="margin-top:16px">Words you may see: <b>PRA</b> = points + rebounds + assists. <b>Model %</b> = Cow's estimated chance the leg hits. <b>Edge</b> = model % minus what the price implies. <b>Trigger</b> = the worst line still worth playing; past it, pass.</p>`;
+}
 function renderChrome() {
   $('#lgseg').innerHTML = [...(D.meta.leagues || []), ...(window.UCL_DATA ? ['ucl'] : [])].map(l => `<button class="${l === S.lg ? 'on' : ''}" data-lg="${esc(l)}">${l.toUpperCase()}</button>`).join('');
-  $('#nav').innerHTML = GROUPS.map(([first, n, keys]) => { const badge = first === 'alerts' && typeof unseenAlerts === 'function' ? unseenAlerts().length : 0; return `<button class="${keys.some(k => k[0] === S.view) ? 'on' : ''}" data-view="${keys.some(k => k[0] === S.view) ? S.view : first}">${n}${badge ? ` <span class="navbadge">${badge}</span>` : ''}</button>`; }).join('');
+  $('#nav').innerHTML = GROUPS.map(([first, n, keys]) => { const badge = first === 'more' && typeof unseenAlerts === 'function' ? unseenAlerts().length : 0; return `<button class="${keys.includes(S.view) ? 'on' : ''}" data-view="${first}">${n}${badge ? ` <span class="navbadge">${badge}</span>` : ''}</button>`; }).join('');
   const m = D.meta;
   const st = m[S.lg + '_stats_through'];
   const notif = window.Notification && location.protocol !== 'file:' ? (Notification.permission === 'granted' ? '<br>alerts on' : '<br><a href="#" data-alerts>Enable late-news alerts</a>') : '';
@@ -75,7 +101,7 @@ function renderChrome() {
   const up = S.lg === 'ucl' ? [] : upcomingGames(L());
   const slateStale = !up.length && (L().games || []).length ? '<br><b style="color:var(--amber)">Slate has already tipped — waiting on the next refresh for the upcoming slate.</b>' : '';
   if (S.lg === 'ucl') { $('#fresh').innerHTML = `UCL built <b>${esc(fmtET((window.UCL_DATA || {}).generated))}</b><br>Next matchday ${esc((window.UCL_DATA || {}).matchday || '–')}`; return; }
-  $('#fresh').innerHTML = `Lines <b>${esc(snapTime(S.lg) || '–')}</b><br>Stats through ${st ? esc(fmtDate(st)) : '–'} · built ${esc(fmtET(m.generated))}${stale}${slateStale}${notif}`;
+  $('#fresh').innerHTML = `Lines updated <b>${esc(snapTime(S.lg) || '–')}</b> · stats through ${st ? esc(fmtDate(st)) : '–'}${stale}${slateStale}${notif}`;
 }
 
 function render() {
@@ -85,9 +111,9 @@ function render() {
   if ($('#stake') && keep.stake !== undefined && keep.focus === 'stake') $('#stake').value = keep.stake;
   if ($('#betodds') && keep.odds) $('#betodds').value = keep.odds;
   if (keep.focus && $('#' + keep.focus) && keep.focus !== 'bq') { try { $('#' + keep.focus).focus(); } catch (e) { /* ignore */ } }
-  const v = {alerts: viewAlerts, top: viewTop, browse: viewBrowse, games: viewGames, def: viewDef, inj: viewInj, rec: viewRec, match: viewMatch, clv: viewCLV, bank: viewBank, tracker: viewTracker, steam: viewSteam, sim: viewSim, grades: viewGrades, build: viewPB, pg: viewPG, ask: viewAsk, cards: viewCowCards}[S.view];
-  const uclView = {cards: viewUCLParlay, top: viewUCLTop, games: viewUCLGames, build: viewUCLParlay, ask: viewUCLAsk, alerts: viewAlerts}[S.view];
-  $('#view').innerHTML = subNav() + (S.lg === 'ucl' ? (uclView ? uclView() : viewUCLTop()) : D.lg[S.lg] ? v() : '<div class="empty">No data for this league yet. Run the odds + props build.</div>');
+  const v = {alerts: viewAlerts, top: viewTop, browse: viewBrowse, games: viewGames, def: viewDef, inj: viewInj, rec: viewRec, match: viewMatch, clv: viewCLV, bank: viewBank, tracker: viewTracker, steam: viewSteam, sim: viewSim, grades: viewGrades, build: viewPB, pg: viewPG, ask: viewAsk, cards: viewCowCards, more: viewMore}[S.view];
+  const uclView = {cards: viewUCLParlay, top: viewUCLTop, games: viewUCLGames, build: viewUCLParlay, ask: viewUCLAsk, alerts: viewAlerts, more: viewMore, pg: viewUCLTop}[S.view];
+  $('#view').innerHTML = (S.lg === 'ucl' ? (uclView ? uclView() : viewUCLTop()) : D.lg[S.lg] ? v() : '<div class="empty">No data for this league yet. Run the odds + props build.</div>');
   $('#sources').innerHTML = sources();
   if (typeof mobileTune === 'function') mobileTune();
 }
@@ -100,25 +126,39 @@ function sources() {
 }
 
 /* ---------------------------------------------------------------- top 5 */
+function pickRow(p, i) {
+  const m = recM(p);
+  const why = (p.cow && p.cow.reason ? String(p.cow.reason).split(/(?<=[.!?])\s/)[0] : '') ||
+    `Hit ${hs(p.hit[p.side].l10)} of his last 10 at this number.`;
+  return `<article class="pickrow" data-open="${esc(p.id)}">
+    <span class="pickrank">${i + 1}</span>
+    <div class="pickmain"><b>${esc(p.player)}</b> <span class="sidebadge ${p.side === 'over' ? 'o' : 'u'}">${p.side.toUpperCase()}</span><b>${num(p.line)} ${esc(p.label)}</b> <b class="odds">${fmtOdds(m.odds)}</b>
+      <div class="sub">${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)} · ${fmtTime(p.start)}</div>
+      <div class="pickwhy">${esc(why)}</div></div>
+    <div class="pickprob"><b>${Math.round(m.p * 100)}%</b><span>chance</span>
+      <button class="chip" data-slip="${esc(p.id)}">Add</button></div>
+  </article>`;
+}
 function viewTop() {
-  const l = L(), tpc = tpIsDefault() ? null : tpPick(), picks = tpc ? tpc.picks : l.picks.map(P).filter(Boolean), nFull = picks.filter(p => recM(p).full).length;
+  const l = L(), tpc = tpIsDefault() ? null : tpPick(), picks = tpc ? tpc.picks : l.picks.map(P).filter(Boolean);
   const upGames = upcomingGames(l);
   const slate = upGames.length ? fmtDay(upGames[0].start) : '';
-  const byId = {}; l.props.forEach(p => byId[p.id] = p);
-  const avgPass = picks.length ? Math.round(picks.reduce((a, p) => a + recM(p).passes / (recM(p).F.length + recM(p).H.length), 0) / picks.length * 100) : 0;
-  const warn = !picks.length ? `<div class="warn">No leg clears Cow's bar on this slate. That is a valid answer: do not force a card. The watch list below is what is closest.</div>`
-    : `<div class="warn" style="border-color:var(--pasture)">Ranked Cow's way: role and minutes first, injury impact, matchup as a flag (never a veto), teammate competition, last-3 trend and floor, 70%+ hit rate, 15%+ projection gap. Every leg shows its matchup verdict, its play/drop trigger, and the reason in plain English. ${nFull} of ${picks.length} pass every check.</div>`;
-  const news = (l.news || []).slice(-8).reverse();
-  const newsHtml = news.length ? `<div class="panel" style="margin-top:14px"><h2>Late news since earlier builds</h2>${news.map(n => `<div class="inj"><span class="s q">${esc(n.team)}</span><div><b>${esc(n.name)}</b> <span class="sub">${esc(n.from)} → ${esc(n.to)} · ${new Date(n.ts * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</span></div></div>`).join('')}<div class="sub" style="margin-top:6px">A returning teammate can kill a leg; an extra absence can help one. Re-check the cards below.</div></div>` : '';
   const sc = l.scope || {}, exc = Object.entries(sc.excluded || {}).map(([k, v]) => `${v} ${k}`).join(', ');
-  const scopeLine = `<div class="warn" style="border-color:var(--pasture)"><b>Scope:</b> ${sc.scanned ?? l.props.length} main-line props scanned, ${sc.published ?? l.props.length} published across ${sc.games_with_lines ?? new Set(l.props.map(p => p.game)).size} of ${upGames.length} upcoming games${sc.games_on_slate != null ? ` (${sc.games_on_slate} games on the schedule)` : ''}.${(sc.games_without_lines || []).length ? ` <b>No lines posted yet:</b> ${esc(sc.games_without_lines.join(', '))}.` : ''}${(sc.teams_without_props || []).length ? ` <b>No published props:</b> ${esc(sc.teams_without_props.join(', '))} (their lines were single-book/unverified and excluded, not missing from the slate).` : ''} Excluded: ${exc || 'none'}${sc.steals_blocks_scanned_not_shown ? `; ${sc.steals_blocks_scanned_not_shown} steals/blocks props scanned and never shown` : ''}. Not every sportsbook is covered (DraftKings, PrizePicks and Underdog are not available to this app).</div>`;
-  const det = (title, inner) => `<details class="panel" style="margin:8px 0" data-dk="${esc(title.split(' ')[0])}" ${DET_OPEN.has(title.split(' ')[0]) ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">${title}</summary>${inner}</details>`;
+  const scopeLine = `<div class="sub"><b>What was checked:</b> ${sc.scanned ?? l.props.length} main-line props across ${sc.games_with_lines ?? new Set(l.props.map(p => p.game)).size} of ${upGames.length} upcoming games.${(sc.games_without_lines || []).length ? ` <b>No lines yet:</b> ${esc(sc.games_without_lines.join(', '))}.` : ''} Excluded: ${exc || 'none'}${sc.steals_blocks_scanned_not_shown ? `; ${sc.steals_blocks_scanned_not_shown} steals/blocks props scanned, never shown` : ''}. DraftKings, PrizePicks and Underdog lines are not in this app, so check your book's number before playing.</div>`;
+  const det = (title, inner) => `<details class="panel simpledet" data-dk="${esc(title.split(' ')[0])}" ${DET_OPEN.has(title.split(' ')[0]) ? 'open' : ''}><summary>${title}</summary>${inner}</details>`;
+  const news = (l.news || []).slice(-8).reverse();
+  const newsHtml = news.length ? `<div style="margin-top:10px"><b>Late news</b>${news.map(n => `<div class="inj"><span class="s q">${esc(n.team)}</span><div><b>${esc(n.name)}</b> <span class="sub">${esc(n.from)} → ${esc(n.to)}</span></div></div>`).join('')}</div>` : '';
   const nInj = [...new Set(picks.flatMap(p => [p.team, p.opp]))].reduce((a, tm) => a + ((l.injuries || {})[tm] || []).filter(e => e.out || e.conflict).length, 0);
-  return `<h1>Cow's picks</h1>${alertsBanner()}${typeof cowPlayHtml === 'function' ? cowPlayHtml() : ''}<div class="sub">${esc(slate)} · ${upGames.length} games · best legs overall, no forced split. Tap a card to see why.</div>
-  ${tpToggles()}${tpc ? `<div class="sub" style="margin-bottom:6px">Your filters are on (${tpc.pool} picks match).</div>` : ''}${favSections(picks)}
-  ${det(`Filters${tpc ? ' · active' : ''}`, tpPanel())}${det(`Injury watch · ${nInj} listed on these teams`, injWatch(picks) + newsHtml)}${det('About this slate', scopeLine + warn)}
-  ${(l.cow_watch || []).length ? det('Watch list · closest to playable', `<div class="panel watchlist">${l.cow_watch.map(w => { const p = P(w.id); return p ? `<div class="leg" data-open="${esc(p.id)}"><span class="sidebadge ${p.side === 'over' ? 'o' : 'u'}">${p.side.toUpperCase()}</span><div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(w.why)} · ${esc(p.cow.trigger.text)}</s></div><b class="odds">${p.score}</b></div>` : ''; }).join('')}<div class="sub" style="margin-top:6px">One number or one news item away. Not carded until they clear the bar.</div></div>`) : ''}
-  ${det('Cards by tip window', `<div class="grid2">${(l.parlays || []).map(pr => parlayCard(pr)).join('') || '<div class="empty">No legs to build from.</div>'}</div><div style="margin-top:16px">${stressTest((l.parlays || [])[1], byId)}</div>`)}`;
+  const watch = (l.cow_watch || []).length ? det('Watch list · closest to playable', `${l.cow_watch.map(w => { const p = P(w.id); return p ? `<div class="leg" data-open="${esc(p.id)}"><span class="sidebadge ${p.side === 'over' ? 'o' : 'u'}">${p.side.toUpperCase()}</span><div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(w.why)} · ${esc(p.cow.trigger.text)}</s></div></div>` : ''; }).join('')}<div class="sub" style="margin-top:6px">One number or one news item away. Not carded until they clear the bar.</div>`) : '';
+  return `<h1>Tonight</h1>${alertsBanner()}${typeof cowPlayHtml === 'function' ? cowPlayHtml() : ''}
+  <h2 style="margin-top:22px">Best picks</h2>
+  <div class="sub">${esc(slate)} · ${upGames.length} games. Ranked best first. Tap any pick to see the chart and why. PRA = points + rebounds + assists.</div>
+  ${tpc ? `<div class="sub" style="margin-top:6px">Your filters are on (${tpc.pool} picks match).</div>` : ''}
+  <div class="picklist">${picks.length ? picks.map(pickRow).join('') : '<div class="empty">No leg clears Cow\'s bar on this slate. That is a valid answer: do not force a card. The watch list below is what is closest.</div>'}</div>
+  ${det(`Filters${tpc ? ' · active' : ''}`, tpToggles() + tpPanel())}
+  ${det(`Injury watch · ${nInj} listed on these teams`, injWatch(picks) + newsHtml)}
+  ${watch}
+  ${det('How picks are chosen', `<div class="sub" style="margin-top:8px">Role and minutes first, then injury impact, matchup as a flag (never a veto), teammate competition, last-3 trend and floor, 70%+ hit rate, 15%+ projection gap. A flagged or minutes risk is a drop.</div>` + scopeLine)}`;
 }
 
 /* ---------------------------------------------------------------- browse */
@@ -150,7 +190,7 @@ function viewBrowse() {
   const l = L(), rows = filtered(), show = rows.slice(0, S.limit);
   const propGameIds = new Set(l.props.map(p => p.game));
   const gopts = upcomingGames(l).map(g => `<option value="${g.id}" ${String(g.id) === S.game ? 'selected' : ''}>${esc(g.away)} @ ${esc(g.home)} · ${fmtTime(g.start)}${propGameIds.has(g.id) ? '' : ' · no published props'}</option>`).join('');
-  const sopts = [['game', 'Game order (first to last tip)'], ['ev', 'Best EV'], ['p', 'Model %'], ['edge', 'Edge vs price'], ['l10', 'Last-10 hit rate'], ['gap', 'Projection gap'], ['line', 'Highest line'], ['player', 'Player A–Z']].map(([k, n]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${n}</option>`).join('');
+  const sopts = [['game', 'Game order (first to last tip)'], ['ev', 'Best expected value'], ['p', 'Model %'], ['edge', 'Edge vs price'], ['l10', 'Last-10 hit rate'], ['gap', 'Projection gap'], ['line', 'Highest line'], ['player', 'Player A–Z']].map(([k, n]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${n}</option>`).join('');
   return `<h1>All props</h1><div class="sub">Every main-line prop with a posted price (${l.props.length}). Search any player in the bar above, or filter here. Click a row for the full breakdown.</div>
   <div class="filters"><input id="bq" type="search" placeholder="Filter by player or team…" value="${esc(S.q)}" style="padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);width:220px">
   <select id="fgame"><option value="all">All games</option>${gopts}</select><select id="fsort">${sopts}</select>
@@ -390,17 +430,18 @@ function detail() {
     <div class="chips" style="margin-left:auto">${[['recent', 'Last games'], ['opp', 'Vs ' + p.opp], ['similar', 'Similar ranked defense']].map(([k, t]) => `<button class="chip ${M.chart === k ? 'on' : ''}" data-chart="${k}">${esc(t)}</button>`).join('')}${M.chart === 'recent' ? [10, 15, 20, 40].map(n => `<button class="chip ${M.n === n ? 'on' : ''}" data-n="${n}">${n === 40 ? 'All' : 'L' + n}</button>`).join('') : ''}</div></div>
   <div class="insight"><b>${esc(p.player)}</b> has gone <b class="${hitCls(ratio(k)) === 'hg' ? 'g' : 'r'}">${side} ${line}</b> ${esc(p.label)} in <b>${k[0]} of his last ${k[1]}</b> games (${pct(ratio(k))}). Season average <b>${fnum(p.avg.season)}</b>, last 5 <b>${fnum(p.avg.l5)}</b>, median ${fnum(p.avg.median)}.
     ${a.rank ? ` Tonight's ${esc(p.opp)} rank <b>${ord(a.rank)} of ${a.n}</b> against ${esc(p.pos)}s for this stat (${a.n} = softest).` : ''}${h2h ? ` Vs ${esc(p.opp)} this season: ${hs(h2h)}.` : ''}</div>
+  ${p.cow ? `<div class="insight"><b>Cow's take:</b> ${esc(p.cow.reason || '')} <b>Play it:</b> ${esc(p.cow.trigger ? p.cow.trigger.text : '')} <b>Risk:</b> ${esc(p.cow.risk || '')}</div>` : ''}
   ${mbBox(p)}
   <div class="chartbox">${(() => { const rec = M.chart === 'opp' ? p.h2h : M.chart === 'similar' ? (p.similar || {}).defense : null; const gs = rec && rec.games ? rec.games : null;
     return gs && gs.length ? barChart({vals: gs.map(g => g.v), labels: gs.map(g => (g.home ? 'vs ' : '@ ') + g.opp), dates: gs.map(g => g.date), line, side, n: 10}) + `<div class="sub">${M.chart === 'opp' ? 'Last ' + Math.min(gs.length, 10) + ' meetings vs ' + esc(p.opp) + ' (5-year history)' : 'Last ' + Math.min(gs.length, 10) + ' vs defenses ranked similar to ' + esc(p.opp) + ' at ' + esc(p.pos || 'his position') + ' (' + esc(((rec.teams || []).join(', '))) + ')'} vs ${line} line.</div>`
     : M.chart !== 'recent' ? '<div class="sub">No games in this view — unverified, not zero.</div>'
     : barChart({vals: p.vals, labels: p.opps, dates: p.dates, line, side, n: M.n}); })()}</div>
   <div class="hits" style="margin-top:12px">${[['L3', h(3)], ['L5', h(5)], ['L10', h(10)], ['L20', h(20)], ['Season', h(0)], ['vs ' + p.opp, h2h]].map(([n, x]) => `<div><b class="${hitCls(ratio(x))}">${x ? Math.round(ratio(x) * 100) + '%' : '–'}</b><span>${n} ${hs(x)}</span></div>`).join('')}</div>
-  <div class="cols">
+  <details class="panel simpledet" style="margin-top:14px"><summary>More detail · model, matchup, history, books</summary><div class="cols" style="margin-top:12px">
     <div class="panel"><h2>Model & price</h2>${custom ? `<div class="warn">Custom line: hit rates update live; the model % below is only valid at the posted line (${num(p.line)}).</div>` : ''}
       <div class="kv"><div><span class="mono">Model ${side}</span><b>${pct(m.p)}</b></div><div><span class="mono">Best price</span><b>${oddsTxt(p, m)}</b><span class="sub">${esc(bookTxt(p, side, m))}</span></div>
-      <div><span class="mono">Implied by price</span><b>${pct(m.implied, 1)}</b></div><div><span class="mono">Edge</span><b class="${m.edge > 0 ? 'hg' : 'hr'}">${m.edge > 0 ? '+' : ''}${(m.edge * 100).toFixed(1)} pts</b></div>
-      <div><span class="mono">EV per $10</span><b class="${m.ev >= 0 ? 'hg' : 'hr'}">${m.ev >= 0 ? '+' : '−'}$${Math.abs(m.ev).toFixed(2)}</b></div><div><span class="mono">Projection</span><b>${fnum(p.proj)}</b><span class="sub">${((p.proj - p.line) / p.line * 100).toFixed(0)}% vs line</span></div></div>
+      <div><span class="mono">Price implies</span><b>${pct(m.implied, 1)}</b></div><div><span class="mono">Edge vs price</span><b class="${m.edge > 0 ? 'hg' : 'hr'}">${m.edge > 0 ? '+' : ''}${(m.edge * 100).toFixed(1)} pts</b></div>
+      <div><span class="mono">Expected value per $10</span><b class="${m.ev >= 0 ? 'hg' : 'hr'}">${m.ev >= 0 ? '+' : '−'}$${Math.abs(m.ev).toFixed(2)}</b></div><div><span class="mono">Projection</span><b>${fnum(p.proj)}</b><span class="sub">${((p.proj - p.line) / p.line * 100).toFixed(0)}% vs line</span></div></div>
       <div class="sub" style="margin-top:8px">Raw model ${pct(m.raw)} → shrunk 50% toward market no-vig ${pct(m.fair)}. Estimate, not a guarantee.</div>
       <table class="books" style="margin-top:14px"><tr><th>Book</th><th>Over</th><th>Under</th></tr>${p.books.map(b => `<tr><td>${esc(b[0])}</td><td class="${b[1] === bestO ? 'bst' : ''}">${fmtOdds(b[1])}</td><td class="${b[2] === bestU ? 'bst' : ''}">${fmtOdds(b[2])}</td></tr>`).join('')}</table></div>
     <div class="panel"><h2>Your filters</h2>${filterList(m)}</div>
@@ -412,8 +453,8 @@ function detail() {
     ${p.lg === 'nba' && D.lg.nba.zones[p.opp] ? `<div class="panel"><h2>Shot map vs ${esc(p.opp)}</h2>${shotMap(D.lg.nba.dots[p.pid], D.lg.nba.zones[p.opp], p.opp)}</div>` : ''}
     <div class="panel"><h2>Role, usage & injuries</h2><div class="sub" style="color:var(--text)">${esc(p.ctx.role || '')}${p.ctx.usg ? ` · usage ${p.ctx.usg}% · assist rate ${p.ctx.ast_pct}%` : ''}${p.ctx.min_l5 ? ` · minutes L5 ${p.ctx.min_l5} (season ${p.ctx.min_season})` : ''}</div>
       ${(p.ctx.inj_notes || []).map(n => `<div class="fl"><div class="d u">!</div><div>${esc(n)}</div></div>`).join('') || '<div class="sub" style="margin-top:8px">No relevant injuries flagged.</div>'}</div>
-    ${ladder ? `<div class="panel" style="grid-column:1/-1"><h2>Alternate lines (X or more)</h2><div class="sub">Best posted price per milestone with how often he has hit each. Main-line-only rule: use these for reference.</div><table class="books"><tr><th>Milestone</th><th>Price</th><th>Book</th><th>L10</th><th>Season</th><th>Implied</th></tr>${ladder}</table></div>` : ''}
-  </div>`;
+    ${ladder ? `<div class="panel" style="grid-column:1/-1"><h2>Other numbers (for reference only)</h2><div class="sub">Best posted price per milestone with how often he has hit each. Main-line-only rule: use these for reference.</div><table class="books"><tr><th>Milestone</th><th>Price</th><th>Book</th><th>L10</th><th>Season</th><th>Implied</th></tr>${ladder}</table></div>` : ''}
+  </div></details>`;
 }
 const PREFO = {points: 9, pra: 8, threes: 7, pr: 6, pa: 6, rebounds: 5, assists: 5, ra: 4};
 
