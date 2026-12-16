@@ -186,8 +186,70 @@ function favSections(picks) {
   return `${lean}${nb()}<h2 style="margin-top:18px;color:var(--green)">▲ Best overs</h2>${body(o)}<h2 style="margin-top:26px;color:var(--red)">▼ Best unders</h2>${body(u)}`;
 }
 
+
+/* ---- 5-year history (history-players.js): any player vs any team, and vs
+   similar ranked defenses / playstyles. Shared by Players tab + Ask Cow. ---- */
+const HIST = () => window.COW_HISTORY_PLAYERS || {players: {}, teams: {}, seasons: []};
+const HIST_STATS = {points: g => g.pts, rebounds: g => g.reb, assists: g => g.ast,
+  threes: g => g.tpm, pra: g => g.pts + g.reb + g.ast, pr: g => g.pts + g.reb,
+  pa: g => g.pts + g.ast, ra: g => g.reb + g.ast, steals: g => g.stl,
+  blocks: g => g.blk, turnovers: g => g.tov};
+const HIST_LABELS = {points: 'Points', rebounds: 'Rebounds', assists: 'Assists',
+  threes: '3-Pointers Made', pra: 'Pts+Reb+Ast', pr: 'Pts+Reb', pa: 'Pts+Ast',
+  ra: 'Reb+Ast', steals: 'Steals', blocks: 'Blocks', turnovers: 'Turnovers'};
+const histSeason = d => { const y = +String(d).slice(0, 4), m = +String(d).slice(4, 6);
+  const start = m >= 8 ? y : y - 1; return start + '-' + String(start + 1).slice(2); };
+function histPlayer(pid) { return HIST().players[String(pid)] || null; }
+function histGames(pid, mode, opp, stat) {
+  /* mode: 'opp' | 'defense' | 'style'. Returns {games (oldest first, last 10),
+     gp (total meetings for opp mode), teams (similar list), profile}. */
+  const hp = histPlayer(pid); if (!hp || !opp) return null;
+  const teams = mode === 'opp' ? [opp] : ((HIST().teams[opp] || {})[mode] || []);
+  if (!teams.length) return null;
+  let games = [];
+  teams.forEach(t => ((hp.vs[t] || {}).g || []).forEach(r => games.push({
+    date: r[0], season: histSeason(r[0]), opp: t, home: !!r[1], min: r[2],
+    pts: r[3], reb: r[4], ast: r[5], tpm: r[6], stl: r[7], blk: r[8], tov: r[9]})));
+  games.sort((a, b) => a.date - b.date);
+  games = games.slice(-10);
+  const f = HIST_STATS[stat] || HIST_STATS.points;
+  games.forEach(g => { g.v = f(g); g.pra = g.pts + g.reb + g.ast; });
+  return {games, teams, gp: mode === 'opp' ? ((hp.vs[opp] || {}).gp || 0) : games.length,
+          profile: HIST().teams[opp] || null, hp};
+}
+function histWindows(games) {
+  const out = {};
+  [3, 5, 10].forEach(n => { const w = games.slice(-n); if (!w.length) return;
+    const avg = k => Math.round(w.reduce((a, g) => a + g[k], 0) / w.length * 10) / 10;
+    out['l' + n] = {n: w.length, v: avg('v'), pts: avg('pts'), reb: avg('reb'),
+                    ast: avg('ast'), tpm: avg('tpm'), pra: avg('pra'), min: avg('min')}; });
+  return out;
+}
+function histBlock(pid, mode, opp, stat, line, side) {
+  /* Chart + L3/L5/L10 + game rows for a history view; honest empty state. */
+  const rec = histGames(pid, mode, opp, stat);
+  const label = HIST_LABELS[stat] || stat;
+  if (!rec || !rec.games.length)
+    return {rec, html: `<div class="empty">No ${mode === 'opp' ? 'past meetings vs ' + esc(opp) : 'games vs teams similar to ' + esc(opp)} in the 5-year history for this player — unverified, not zero.</div>`};
+  const games = rec.games, w = histWindows(games);
+  const winTxt = ['l3', 'l5', 'l10'].filter(k => w[k]).map(k =>
+    `<div><b>${w[k].v}</b><span>${k.toUpperCase()} avg ${esc(label)} (n=${w[k].n}) · ${w[k].pts} pts · ${w[k].reb} reb · ${w[k].ast} ast · ${w[k].tpm} 3pm · ${w[k].pra} PRA · ${w[k].min} min</span></div>`).join('');
+  const hit = games.filter(g => side === 'over' ? g.v > line : g.v < line).length;
+  const rows = games.slice().reverse().map(g =>
+    `<tr><td>${fmtDate(g.date)}</td><td>${esc(g.season)}</td><td>${g.home ? 'vs' : '@'} ${esc(g.opp)}</td><td>${g.min}</td><td><b>${g.pts}</b></td><td>${g.reb}</td><td>${g.ast}</td><td>${g.tpm}</td><td>${g.pra}</td></tr>`).join('');
+  const head = mode === 'opp'
+    ? `${rec.gp} past meetings vs ${esc(opp)} in the 5-year history (chart: last ${games.length})`
+    : `Last ${games.length} vs ${mode === 'defense' ? 'defenses ranked similar to' : 'playstyles similar to'} ${esc(opp)} (${esc(rec.teams.join(', '))})` +
+      (rec.profile ? ` · ${esc(opp)} defense rank ${rec.profile.def_rank}/30 (${rec.profile.def_rtg} pts/100)` : '');
+  return {rec, hit, html: `<div class="sub">${head} · went ${side} ${line} ${esc(label)} in <b>${hit} of ${games.length}</b></div>
+    <div class="hits" style="margin-top:10px">${winTxt}</div>
+    <div style="overflow-x:auto;margin-top:10px">${barChart({vals: games.map(g => g.v), labels: games.map(g => (g.home ? 'vs ' : '@ ') + g.opp), dates: games.map(g => g.date), line, side, n: 10})}</div>
+    <div style="overflow-x:auto;margin-top:10px"><table class="books"><tr><th>Date</th><th>Season</th><th>Opp</th><th>Min</th><th>Pts</th><th>Reb</th><th>Ast</th><th>3pm</th><th>PRA</th></tr>${rows}</table></div>
+    <div class="sub" style="margin-top:8px">Regular season only, ESPN box scores ${(HIST().seasons || []).join(', ')}. ${esc(HIST().method || '')}.</div>`};
+}
+
 /* ---- Player graphs tab: search a player, pick the market, toggle the last 5/10/15/20, home/away, line and side ---- */
-const PG = {pid: '', stat: '', n: 10, split: 'all', line: null, side: 'over', q: '', team: ''};
+const PG = {pid: '', stat: '', n: 10, split: 'all', line: null, side: 'over', q: '', team: '', chart: 'recent', opp: ''};
 const pgProps = () => L().props.filter(p => String(p.pid) === String(PG.pid));
 function pgFilter(p) {
   const idx = p.vals.map((_, i) => i).filter(i => PG.split === 'all' || (PG.split === 'away') === String(p.opps[i]).startsWith('@'));
@@ -221,11 +283,28 @@ function viewPG() {
   <div style="margin:10px 0;position:relative;max-width:420px"><input id="pgq" autocomplete="off" placeholder="Type a name or team…" value="${esc(PG.q || '')}" style="width:100%"><div id="pgres" class="pgres">${pgResults(PG.q || '')}</div></div>
   <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${teams.map(t => `<button class="chip ${PG.team === t ? 'on' : ''}" data-pgteam="${esc(t)}">${esc(t)}</button>`).join('')}</div>
   ${roster.length ? `<div class="panel" style="margin:8px 0"><h2>${esc(PG.team)}</h2><div style="display:flex;flex-wrap:wrap;gap:8px">${roster.map(x => `<button class="chip ${String(x.pid) === String(PG.pid) ? 'on' : ''}" data-pgpick="${esc(x.pid)}" style="display:flex;align-items:center;gap:6px">${avatar(x)}${esc(x.player)}</button>`).join('')}</div></div>` : ''}`;
+  const hp = PG.pid ? histPlayer(PG.pid) : null;
+  if (!prop && hp) {
+    /* History-only profile: no posted prop tonight, chart vs any opponent. */
+    const stat = HIST_STATS[PG.stat] ? PG.stat : 'points'; PG.stat = stat;
+    const opp = PG.opp || Object.keys(HIST().teams).find(t => t !== hp.team) || '';
+    const avgLine = Math.round((hp.season_avg[stat] || 0) * 2) / 2;
+    const hline = PG.line != null ? PG.line : avgLine;
+    const mode = PG.chart === 'recent' ? 'opp' : PG.chart;
+    const hb = histBlock(PG.pid, mode, opp, stat, hline, PG.side);
+    out += `<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px">${seg('stat', ['points', 'rebounds', 'assists', 'threes', 'pra'].map(x => [x, HIST_LABELS[x]]))}${seg('chart', [['opp', 'Vs team'], ['defense', 'Similar ranked defense'], ['style', 'Similar playstyle']])}${seg('side', [['over', 'Over'], ['under', 'Under']])}
+    <label class="sub">Opponent <select id="pgopp">${Object.keys(HIST().teams).sort().map(t => `<option ${t === opp ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    <div class="panel"><b>${esc(hp.player)}</b> <span class="sub">${esc(hp.team)} · ${esc(hp.pos || '')} · no posted prop tonight — 5-year history vs ${esc(opp)}</span>
+    <div class="sub">${esc(HIST_LABELS[stat])} line <input id="pgline" type="number" step="0.5" value="${hline}" style="width:70px"> (season average ${hp.season_avg[stat]}, n=${hp.season_gp})</div>${hb.html}</div>`;
+    return out;
+  }
   if (!prop) return out + (roster.length ? '' : PG.team ? `<div class="empty">No published props for ${esc(PG.team)} on this slate — their lines were single-book/unverified and excluded. The game is still on the Games tab.</div>` : '<div class="empty">Pick a player or a team above.</div>');
   const r = pgChart(prop, line, PG.side, PG.n, PG.split), ch = pgChance(prop, line, PG.side);
-  out += `<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px">${seg('stat', ps.map(x => [x.stat, x.label]))}${seg('n', [[5, 'L5'], [10, 'L10'], [15, 'L15'], [20, 'L20'], [99, 'All']])}${seg('split', [['all', 'All'], ['home', 'Home'], ['away', 'Away']])}${seg('side', [['over', 'Over'], ['under', 'Under']])}</div>
+  const opp = PG.opp || prop.opp;
+  const hb = PG.chart !== 'recent' ? histBlock(prop.pid, PG.chart, opp, prop.stat, line, PG.side) : null;
+  out += `<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px">${seg('stat', ps.map(x => [x.stat, x.label]))}${seg('chart', [['recent', 'Last games'], ['opp', 'Vs ' + opp], ['defense', 'Similar ranked defense'], ['style', 'Similar playstyle']])}${PG.chart === 'recent' ? seg('n', [[5, 'L5'], [10, 'L10'], [15, 'L15'], [20, 'L20'], [99, 'All']]) + seg('split', [['all', 'All'], ['home', 'Home'], ['away', 'Away']]) : `<label class="sub">Opponent <select id="pgopp">${Object.keys(HIST().teams).sort().map(t => `<option ${t === opp ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}${seg('side', [['over', 'Over'], ['under', 'Under']])}</div>
   <div class="panel"><div style="display:flex;align-items:center;gap:10px">${avatar(prop)}<div><b>${esc(prop.player)}</b> <span class="sub">${esc(prop.team)} ${prop.home ? 'vs' : '@'} ${esc(prop.opp)} tonight</span><div class="sub">${esc(prop.label)} line <input id="pgline" type="number" step="0.5" value="${line}" style="width:70px"> (posted ${num(prop.line)})</div></div></div>
-  <div class="kv" style="margin:10px 0"><div><span class="mono">Hit ${PG.side}</span><b class="${r.f.vals.length && r.hit / r.f.vals.length >= .5 ? 'hg' : 'hr'}">${r.hit}/${r.f.vals.length}${r.f.vals.length ? ' · ' + Math.round(r.hit / r.f.vals.length * 100) + '%' : ''}</b></div><div><span class="mono">Chance it hits (${PG.side})</span><b class="${ch.v >= .5 ? 'hg' : 'hr'}">${pct(ch.v)}</b><span class="sub">${esc(ch.note)}; ${PG.side === 'over' ? 'under' : 'over'} ${pct(pgChance(prop, line, PG.side === 'over' ? 'under' : 'over').v)}</span></div><div><span class="mono">Average</span><b>${r.avg.toFixed(1)}</b></div><div><span class="mono">Model projection</span><b>${prop.proj.toFixed(1)}</b></div>${r.push ? `<div><span class="mono">Pushes</span><b>${r.push}</b></div>` : ''}</div>${r.html}</div>`;
+  <div class="kv" style="margin:10px 0"><div><span class="mono">Hit ${PG.side}</span><b class="${r.f.vals.length && r.hit / r.f.vals.length >= .5 ? 'hg' : 'hr'}">${r.hit}/${r.f.vals.length}${r.f.vals.length ? ' · ' + Math.round(r.hit / r.f.vals.length * 100) + '%' : ''}</b></div><div><span class="mono">Chance it hits (${PG.side})</span><b class="${ch.v >= .5 ? 'hg' : 'hr'}">${pct(ch.v)}</b><span class="sub">${esc(ch.note)}; ${PG.side === 'over' ? 'under' : 'over'} ${pct(pgChance(prop, line, PG.side === 'over' ? 'under' : 'over').v)}</span></div><div><span class="mono">Average</span><b>${r.avg.toFixed(1)}</b></div><div><span class="mono">Model projection</span><b>${prop.proj.toFixed(1)}</b></div>${r.push ? `<div><span class="mono">Pushes</span><b>${r.push}</b></div>` : ''}</div>${hb ? hb.html : r.html}</div>`;
   return out;
 }
 /* type-ahead: word-prefix matches rank first (first name, last name, team), then anywhere-in-name; updates only the result list so typing keeps focus */
@@ -236,15 +315,20 @@ function pgResults(q) {
     if (n.startsWith(q)) sc = 100; else if (words.some(w => w.startsWith(q))) sc = 80; else if (p.team.toLowerCase() === q) sc = 70; else if (p.team.toLowerCase().startsWith(q)) sc = 40; else if (n.includes(q)) sc = 30;
     return sc ? sc - Math.min(n.length, 30) / 100 : 0; };
   const r = uniq.map(p => [score(p), p]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 8);
-  return r.length ? r.map(([, p]) => `<button class="pgitem" data-pgpick="${esc(p.pid)}">${avatar(p)}<span><b>${esc(p.player)}</b> <span class="sub">${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)}</span></span></button>`).join('') : '<div class="sub" style="padding:8px">No player with a posted prop matches.</div>';
+  const seen = new Set(r.map(([, p]) => String(p.pid)));
+  const hist = Object.entries(HIST().players).filter(([pid, hp]) => !seen.has(pid))
+    .map(([pid, hp]) => [score({player: hp.player, team: hp.team}), {pid, player: hp.player, team: hp.team, histOnly: true}])
+    .filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, Math.max(0, 8 - r.length));
+  const all = [...r, ...hist];
+  return all.length ? all.map(([, p]) => `<button class="pgitem" data-pgpick="${esc(p.pid)}">${p.histOnly ? '' : avatar(p)}<span><b>${esc(p.player)}</b> <span class="sub">${esc(p.team)}${p.histOnly ? ' · history only (no prop tonight)' : ' ' + (p.home ? 'vs' : '@') + ' ' + esc(p.opp)}</span></span></button>`).join('') : '<div class="sub" style="padding:8px">No player matches.</div>';
 }
 document.addEventListener('input', e => { if (e.target.id === 'pgq') { PG.q = e.target.value; const el = $('#pgres'); if (el) el.innerHTML = pgResults(PG.q); } });
 document.addEventListener('keydown', e => { if (e.target.id === 'pgq' && e.key === 'Enter') { const b = document.querySelector('#pgres [data-pgpick]'); if (b) b.click(); } });
-document.addEventListener('change', e => { if (e.target.id === 'pgline') { PG.line = +e.target.value; render(); } });
+document.addEventListener('change', e => { if (e.target.id === 'pgline') { PG.line = +e.target.value; render(); } if (e.target.id === 'pgopp') { PG.opp = e.target.value; render(); } });
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-pgpick],[data-pgteam]'); if (!t) return;
   if (t.dataset.pgteam) { PG.team = PG.team === t.dataset.pgteam ? '' : t.dataset.pgteam; render(); return; }
-  PG.pid = String(t.dataset.pgpick); PG.stat = ''; PG.line = null; PG.q = ''; render(); window.scrollTo(0, 0);
+  PG.pid = String(t.dataset.pgpick); PG.stat = ''; PG.line = null; PG.q = ''; PG.chart = 'recent'; PG.opp = ''; render(); window.scrollTo(0, 0);
 });
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-pg]'); if (!t) return;
@@ -253,7 +337,7 @@ document.addEventListener('click', e => {
 
 /* ---- Ask tab: plain-English questions answered from the data in this app (no outside lookups, nothing invented) ---- */
 const ASK = {q: '', html: '', ai: '', err: '', busy: false};
-const ASK_TEAMS = {lakers:'LAL',knicks:'NY',warriors:'GS',celtics:'BOS',heat:'MIA',bucks:'MIL',wolves:'MIN',timberwolves:'MIN',nuggets:'DEN',spurs:'SA',cavs:'CLE',cavaliers:'CLE',blazers:'POR',sixers:'PHI','76ers':'PHI',hornets:'CHA',raptors:'TOR',magic:'ORL',hawks:'ATL',bulls:'CHI',pistons:'DET',pacers:'IND',nets:'BKN',wizards:'WSH',mavs:'DAL',mavericks:'DAL',rockets:'HOU',clippers:'LAC',grizzlies:'MEM',pelicans:'NO',suns:'PHX',kings:'SAC',jazz:'UTAH',thunder:'OKC'};
+const ASK_TEAMS = {cleveland:'CLE','san antonio':'SA',denver:'DEN',portland:'POR',boston:'BOS','new york':'NY','los angeles':'LAL',miami:'MIA',milwaukee:'MIL',minnesota:'MIN',dallas:'DAL',houston:'HOU',phoenix:'PHX',sacramento:'SAC',utah:'UTAH',oklahoma:'OKC',chicago:'CHI',detroit:'DET',indiana:'IND',atlanta:'ATL',charlotte:'CHA',toronto:'TOR',orlando:'ORL',washington:'WSH',brooklyn:'BKN',philadelphia:'PHI','golden state':'GS','new orleans':'NO',memphis:'MEM',lakers:'LAL',knicks:'NY',warriors:'GS',celtics:'BOS',heat:'MIA',bucks:'MIL',wolves:'MIN',timberwolves:'MIN',nuggets:'DEN',spurs:'SA',cavs:'CLE',cavaliers:'CLE',blazers:'POR',sixers:'PHI','76ers':'PHI',hornets:'CHA',raptors:'TOR',magic:'ORL',hawks:'ATL',bulls:'CHI',pistons:'DET',pacers:'IND',nets:'BKN',wizards:'WSH',mavs:'DAL',mavericks:'DAL',rockets:'HOU',clippers:'LAC',grizzlies:'MEM',pelicans:'NO',suns:'PHX',kings:'SAC',jazz:'UTAH',thunder:'OKC'};
 const ASK_STATS = [['pra',/\bpra\b|pts\+reb\+ast|points rebounds (and )?assists/],['pr',/\bpr\b|pts\+reb|points (and )?rebounds/],['pa',/\bpa\b|pts\+ast|points (and )?assists/],['ra',/\bra\b|reb\+ast|rebounds (and )?assists/],
  ['threes',/three|3s\b|3-?pt|3-pointer|triples|3pm/],['rebounds',/rebound|rebs?\b|boards/],['assists',/assist|\bast\b|dimes/],
  ['passing_yards',/passing yards|pass yards/],['passing_tds',/passing (td|touchdown)/],['passing_interceptions',/interception|\bint\b/],
@@ -293,24 +377,30 @@ function askAnswer(q0){
   let tm=null; for(const [alias,code] of Object.entries(ASK_TEAMS)) if(new RegExp('\\b'+alias+'\\b').test(q))tm=code;
   if(!tm){const codes=[...new Set([...props.flatMap(p=>[p.team,p.opp]),...Object.keys(L().injuries||{}),...(L().ask_players||[]).map(p=>p.team)])];
     tm=codes.find(t=>new RegExp('\\b'+String(t).toLowerCase()+'\\b').test(q))||null;}
-  const who=/^(best|top|injuries|leaders?)\b/.test(q)?null:askFindPlayer(q.replace(/\bwemby\b/g,'wembanyama').replace(/\bshai\b/g,'gilgeous alexander').replace(/\bjokic\b/g,'jokic'));
-  if(who && tm && S.lg==='nba' && !/injur/.test(q)){
+  const who=/^(best|top|injuries|leaders?)\b/.test(q)?null:askFindPlayer(q.replace(/\bwemby\b/g,'wembanyama').replace(/\bscoot\b/g,'scoot henderson').replace(/\bshai\b/g,'gilgeous alexander').replace(/\bjokic\b/g,'jokic'));
+  const similarQ = /similar/.test(q);
+  if(who && S.lg==='nba' && !/injur/.test(q) && (tm || similarQ)){
+    /* Player vs team / vs similar ranked teams, from the 5-year history —
+       works even when he is not playing that team tonight. Similar with no
+       team named uses tonight's opponent as the reference defense. */
     const stat=st||'points';
-    const prop=props.find(x=>String(x.pid)===String(who.pid)&&x.stat===stat&&x.opp===tm)
-      || props.find(x=>String(x.pid)===String(who.pid)&&x.opp===tm);
-    if(prop && prop.h2h && prop.h2h.games){
-      const similar=/similar/.test(q);
-      const lens=/playstyle|style|pace/.test(q)?'style':'defense';
-      const rec=similar&&prop.similar?prop.similar[lens]:prop.h2h;
-      const games=(rec.games||[]).slice(-(n===99?10:n));
-      const w=rec.windows||{};
-      const winTxt=['l3','l5','l10'].filter(k=>w[k]).map(k=>`${k.toUpperCase()} (n=${w[k].n}): ${w[k].pts} pts, ${w[k].reb} reb, ${w[k].ast} ast, ${w[k].tpm} 3pm, ${w[k].pra} PRA, ${w[k].min} min`).join(' · ');
-      const rows=games.slice().reverse().map(g=>`<div class="inj"><span class="s q">${esc(g.season)}</span><div><b>${g.pts} pts</b> ${g.reb} reb ${g.ast} ast ${g.tpm} 3pm ${g.pra} PRA <span class="sub">${g.home?'vs':'@'} ${esc(g.opp)} · ${g.min} min · ${fmtDate(g.date)}</span></div></div>`).join('');
-      const head=similar
-        ? `vs teams similar to ${esc(tm)} (${lens} lens: ${esc(((rec.teams)||[]).join(', '))}), last ${rec.n||0} games, seasons ${esc([...new Set(rec.seasons||[])].join(', ')||'unverified')}. Averaged <b>${rec.avg}</b> ${esc(prop.label)} vs season average ${rec.season_avg}.`
-        : `vs ${esc(tm)}: ${rec.gp||0} past meetings in the 5-year history (seasons ${esc([...new Set(rec.seasons||[])].join(', ')||'unverified')}), averaging <b>${rec.avg}</b> ${esc(prop.label)} in ${rec.min_avg} min.`;
-      return `<div class="panel"><b>${esc(who.player)}</b> ${head}<div class="sub" style="margin:6px 0">${winTxt}</div>${rows||'<div class="sub">No meetings in the 5-year history — unverified, not zero.</div>'}<div class="sub" style="margin-top:6px">Regular season only, ESPN box scores 2021-22 to current.${similar?' Method: '+esc(prop.similar.method||''):''}</div></div>`;
-    }
+    const tonightProp=props.find(x=>String(x.pid)===String(who.pid));
+    const ref=tm || (tonightProp && tonightProp.opp) || null;
+    if(!ref) return `<div class="warn">${esc(who.player)} has no game tonight, so I need a reference team for "similar" — try "${esc(who.player)} vs similar ranked teams to Boston" or name a team.</div>`;
+    const lens=/playstyle|style|pace/.test(q)?'style':'defense';
+    const mode=similarQ?lens:'opp';
+    const prop=props.find(x=>String(x.pid)===String(who.pid)&&x.stat===stat);
+    const hp=histPlayer(who.pid);
+    const ln=/(?:over|under|above|below)\s*(\d+(?:\.\d+)?)/.exec(q)||/\b(\d+\.5)\b/.exec(q);
+    const seasonAvg=hp&&hp.season_avg[stat]!=null?hp.season_avg[stat]:null;
+    const line=ln?+ln[1]:(prop&&prop.opp===ref?prop.line:(seasonAvg!=null?Math.round(seasonAvg*2)/2:0));
+    const side=/under|below/.test(q)?'under':'over';
+    const hb=histBlock(who.pid,mode,ref,stat,line,side);
+    const lineNote=ln?'your line':(prop&&prop.opp===ref?'tonight\'s posted line':'season-average line (no posted line vs '+ref+')');
+    const head=similarQ
+      ? `vs ${lens==='style'?'playstyles':'defenses ranked'} similar to ${esc(ref)}`
+      : `vs ${esc(ref)}`;
+    return `<div class="panel"><b>${esc(who.player)}</b> <span class="sub">${esc(who.team||(hp&&hp.team)||'')}</span> — ${esc(HIST_LABELS[stat]||stat)} ${head}, 5-year history vs ${side} ${line} (${lineNote})${seasonAvg!=null?` · season average ${seasonAvg}`:''}.<div style="margin-top:8px">${hb.html}</div></div>`;
   }
   if(who && !/injur/.test(q)){
     const stat=st||(S.lg==='nfl'?'receiving_yards':'points');
@@ -349,7 +439,7 @@ function askAnswer(q0){
 }
 
 function viewAsk() {
-  const ex = ['Jalen Brunson points last 10', 'Embiid over 24.5 points last 10 home', 'Naz Reid threes last 15 away', 'best unders today', 'top overs rebounds', 'injuries MIN', 'best assists LAL', 'Wembanyama vs Cleveland last 10', 'Wembanyama vs similar teams'];
+  const ex = ['Jalen Brunson points last 10', 'Embiid over 24.5 points last 10 home', 'Naz Reid threes last 15 away', 'best unders today', 'top overs rebounds', 'injuries MIN', 'best assists LAL', 'Wembanyama vs Cleveland last 10', 'Castle vs similar ranked teams', 'Scoot vs similar defense', 'Brunson vs Boston'];
   return `<h1>${cowMark(30)}Ask Cow</h1><div class="sub">Ask in plain English. Answers come only from the player logs, lines, model and injury data in this app — today's slate and this season. It won't answer from memory or guess.</div>
   <div style="margin:10px 0;display:flex;gap:8px"><input id="askq" placeholder="e.g. Brunson points last 10 away" value="${esc(ASK.q)}" style="flex:1;max-width:520px"><button class="chip on" data-ask>Ask</button></div>
   <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${ex.map(x => `<button class="chip" data-askex="${esc(x)}">${esc(x)}</button>`).join('')}</div>${ASK.busy ? '<div class="sub">Looking at the data…</div>' : ''}${ASK.err ? `<div class="warn">${esc(ASK.err)}</div>` : ''}${ASK.ai ? `<div class="panel"><div class="sub" style="margin-bottom:6px">Answered by Claude using only this app's data</div><div id="askout" style="white-space:pre-wrap">${esc(ASK.ai)}</div></div>` : (ASK.busy ? '<div class="panel"><div id="askout" style="white-space:pre-wrap"></div></div>' : '')}${ASK.html}`;
