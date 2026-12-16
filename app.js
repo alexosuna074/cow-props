@@ -330,10 +330,10 @@ function viewInj() {
 }
 
 /* ---------------------------------------------------------------- detail modal */
-const M = {id: null, side: 'over', line: null, n: 15, sim: 'opp'};
+const M = {id: null, side: 'over', line: null, n: 15, sim: 'opp', chart: 'recent'};
 function openDetail(id) {
   const p = P(id); if (!p) return;
-  M.id = id; M.side = p.side; M.line = p.line; M.n = 15; M.sim = 'opp';
+  M.id = id; M.side = p.side; M.line = p.line; M.n = 15; M.sim = 'opp'; M.chart = 'recent';
   $('#ov').classList.add('show'); document.body.style.overflow = 'hidden';
   history.replaceState(null, '', '#/p/' + encodeURIComponent(id));
   detail();
@@ -387,11 +387,14 @@ function detail() {
   <div class="ctl"><div class="seg"><button class="${side === 'over' ? 'on' : ''}" data-side="over">Over</button><button class="${side === 'under' ? 'on' : ''}" data-side="under">Under</button></div>
     <button class="step" data-step="-0.5">−</button><input id="lineIn" type="number" step="0.5" value="${line}"><button class="step" data-step="0.5">+</button>
     ${custom ? `<button class="chip" data-resetline>Back to book line ${num(p.line)}</button>` : `<span class="sub">posted line · ${p.n_books} books</span>`}
-    <div class="chips" style="margin-left:auto">${[10, 15, 20, 40].map(n => `<button class="chip ${M.n === n ? 'on' : ''}" data-n="${n}">${n === 40 ? 'All' : 'L' + n}</button>`).join('')}</div></div>
+    <div class="chips" style="margin-left:auto">${[['recent', 'Last games'], ['opp', 'Vs ' + p.opp], ['similar', 'Similar ranked defense']].map(([k, t]) => `<button class="chip ${M.chart === k ? 'on' : ''}" data-chart="${k}">${esc(t)}</button>`).join('')}${M.chart === 'recent' ? [10, 15, 20, 40].map(n => `<button class="chip ${M.n === n ? 'on' : ''}" data-n="${n}">${n === 40 ? 'All' : 'L' + n}</button>`).join('') : ''}</div></div>
   <div class="insight"><b>${esc(p.player)}</b> has gone <b class="${hitCls(ratio(k)) === 'hg' ? 'g' : 'r'}">${side} ${line}</b> ${esc(p.label)} in <b>${k[0]} of his last ${k[1]}</b> games (${pct(ratio(k))}). Season average <b>${fnum(p.avg.season)}</b>, last 5 <b>${fnum(p.avg.l5)}</b>, median ${fnum(p.avg.median)}.
     ${a.rank ? ` Tonight's ${esc(p.opp)} rank <b>${ord(a.rank)} of ${a.n}</b> against ${esc(p.pos)}s for this stat (${a.n} = softest).` : ''}${h2h ? ` Vs ${esc(p.opp)} this season: ${hs(h2h)}.` : ''}</div>
   ${mbBox(p)}
-  <div class="chartbox">${barChart({vals: p.vals, labels: p.opps, dates: p.dates, line, side, n: M.n})}</div>
+  <div class="chartbox">${(() => { const rec = M.chart === 'opp' ? p.h2h : M.chart === 'similar' ? (p.similar || {}).defense : null; const gs = rec && rec.games ? rec.games : null;
+    return gs && gs.length ? barChart({vals: gs.map(g => g.v), labels: gs.map(g => (g.home ? 'vs ' : '@ ') + g.opp), dates: gs.map(g => g.date), line, side, n: 10}) + `<div class="sub">${M.chart === 'opp' ? 'Last ' + Math.min(gs.length, 10) + ' meetings vs ' + esc(p.opp) + ' (5-year history)' : 'Last ' + Math.min(gs.length, 10) + ' vs defenses ranked similar to ' + esc(p.opp) + ' at ' + esc(p.pos || 'his position') + ' (' + esc(((rec.teams || []).join(', '))) + ')'} vs ${line} line.</div>`
+    : M.chart !== 'recent' ? '<div class="sub">No games in this view — unverified, not zero.</div>'
+    : barChart({vals: p.vals, labels: p.opps, dates: p.dates, line, side, n: M.n}); })()}</div>
   <div class="hits" style="margin-top:12px">${[['L3', h(3)], ['L5', h(5)], ['L10', h(10)], ['L20', h(20)], ['Season', h(0)], ['vs ' + p.opp, h2h]].map(([n, x]) => `<div><b class="${hitCls(ratio(x))}">${x ? Math.round(ratio(x) * 100) + '%' : '–'}</b><span>${n} ${hs(x)}</span></div>`).join('')}</div>
   <div class="cols">
     <div class="panel"><h2>Model & price</h2>${custom ? `<div class="warn">Custom line: hit rates update live; the model % below is only valid at the posted line (${num(p.line)}).</div>` : ''}
@@ -437,7 +440,7 @@ function openPlayer(lg, pid) {
 
 /* ---------------------------------------------------------------- events */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-alerts-seen],[data-logbet],[data-delbet],[data-exportbets],[data-alerts],[data-slip],[data-unslip],[data-clearslip],[data-slipbtn],[data-team],[data-lg],[data-view],[data-open],[data-close],[data-side],[data-step],[data-n],[data-resetline],[data-tog],[data-mk],[data-more],[data-pl],[data-xpl],[data-gameprops],[data-gf],[data-sim]');
+  const t = e.target.closest('[data-alerts-seen],[data-logbet],[data-delbet],[data-exportbets],[data-alerts],[data-slip],[data-unslip],[data-clearslip],[data-slipbtn],[data-team],[data-lg],[data-view],[data-open],[data-close],[data-side],[data-step],[data-n],[data-resetline],[data-tog],[data-mk],[data-more],[data-pl],[data-xpl],[data-gameprops],[data-gf],[data-sim],[data-chart]');
   if (!t) { if (!e.target.closest('.search')) $('#sugg').classList.remove('show'); if (e.target.id === 'ov') closeDetail(); return; }
   const d = t.dataset;
   if ('logbet' in d) logBet();
@@ -458,6 +461,7 @@ document.addEventListener('click', e => {
   else if (d.step) { M.line = Math.max(0, +(M.line + +d.step).toFixed(1)); detail(); }
   else if (d.n) { M.n = +d.n; detail(); }
   else if (d.sim) { M.sim = d.sim; detail(); }
+  else if (d.chart) { M.chart = d.chart; detail(); }
   else if ('resetline' in d) { M.line = P(M.id).line; detail(); }
   else if (d.tog) { S[d.tog] = !S[d.tog]; S.limit = 2000; render(); }
   else if (d.mk) { S.mk = d.mk; S.limit = 2000; render(); }
