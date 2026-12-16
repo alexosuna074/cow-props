@@ -560,7 +560,7 @@ setInterval(poll, 300000);
 setTimeout(poll, 1500);                      // check once right after opening: a phone may have shown a cached copy of data.js
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 /* keep every card's "line N min ago" text current and red past 30 minutes, without re-rendering */
-setInterval(() => document.querySelectorAll('.agebadge[data-snap]').forEach(el => { const a = lineAge({snap: el.dataset.snap}); el.textContent = a.mins == null ? 'line time unknown' : 'line ' + a.txt; el.classList.toggle('old', a.stale); }), 30000);
+setInterval(() => document.querySelectorAll('.agebadge[data-snap]').forEach(el => { const a = lineAge({snap: el.dataset.snap}); el.textContent = a.mins == null ? '' : 'line ' + a.txt; el.classList.toggle('old', a.stale); }), 30000);
 
 index(); seedAlerts(); watchCheck(true); render();
 const m0 = location.hash.match(/#\/p\/(.+)/);
