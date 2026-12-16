@@ -40,7 +40,7 @@ const render = v => { vm.runInContext(`S.lg='nba'; S.view='${v}'; render();`, sa
 
 const top = render('top');
 check('picks heading names upcoming slate (Tue, Dec 15), not yesterday', top.includes('Tue, Dec 15') && !top.includes('Mon, Dec 14'));
-check('picks game count excludes started game (2 games)', top.includes('· 2 games.'));
+check('picks game count excludes started game (2 games)', top.includes('· 2 games ·'));
 const browse = render('browse');
 check('full-board game filter has no started NO @ LAL', !browse.includes('NO @ LAL'));
 check('full-board filter lists upcoming games', browse.includes('SA @ CLE') && browse.includes('DEN @ POR'));
@@ -53,18 +53,16 @@ check('freshness label is ET-labelled', els['#fresh'].innerHTML.includes('ET'));
 check('record shipped history present (not 0 logged)', vm.runInContext('(window.RECORD||{}).total_logged > 0', sandbox));
 
 const cardsHtml = render('cards');
-check('Cards tab renders plain with step-by-step why', cardsHtml.includes('<h1>Cards</h1>') && cardsHtml.includes('Why Cow picked this'));
+check("Cow's Cards tab renders with reasoning trail", cardsHtml.includes("Cow's Cards") && cardsHtml.includes('Reasoning trail'));
 check('cards name weakest leg + watch trigger', cardsHtml.includes('Weakest leg') && cardsHtml.includes('What would change it'));
 for (const q of ['Jalen Brunson points last 10','Embiid over 24.5 points last 10 home','Naz Reid threes last 15 away','best unders today','top overs rebounds','injuries MIN','best assists LAL']) {
   const h = vm.runInContext(`S.lg='nba'; askAnswer(${JSON.stringify(q)})`, sandbox);
   check('Ask Cow answers: ' + q, h.length > 80 && !/didn't recognise|Nothing in the data/.test(h));
 }
 const css = fs.readFileSync('cow.css', 'utf8'), idx = fs.readFileSync('index.html', 'utf8');
-check('minimal nav: 5-col tab grid, two-row header, Light toggle', css.includes('grid-template-columns:repeat(5,1fr)') && idx.includes('top-row1') && idx.includes('data-theme-toggle'));
-check('five plain tabs', vm.runInContext("GROUPS.map(g=>g[1]).join('|')", sandbox) === 'Tonight|Cards|Players|Ask Cow|More');
-const moreHtml = render('more');
-check('More lists every other view', ['browse','build','games','alerts','inj','match','def','steam','sim','rec','tracker','bank','clv','grades'].every(k => moreHtml.includes(`data-view="${k}"`)));
+check('Muse parity: 4-col tab grid, two-row header, Light toggle', css.includes('grid-template-columns:repeat(4,1fr)') && idx.includes('top-row1') && idx.includes('data-theme-toggle'));
+check('eight tabs in Muse order', vm.runInContext("GROUPS.map(g=>g[1]).join('|')", sandbox) === "Picks|Cow's Cards|Parlay|Ask Cow|Players|Games|Alerts|Record");
 check('no text truncation in parity CSS', !/text-overflow:\s*ellipsis/.test(css.split('Muse Space parity')[1] || ''));
-check('sweat + CLV by card type present', render('cards').includes('<h1>Cards</h1>') && typeof vm.runInContext('ccClvPanel', sandbox) === 'function');
+check('sweat + CLV by card type present', render('cards').includes("Cow's Cards") && typeof vm.runInContext('ccClvPanel', sandbox) === 'function');
 console.log(errors ? '\n' + errors + ' consistency errors' : '\nAll consistency checks pass');
 process.exit(errors ? 1 : 0);
