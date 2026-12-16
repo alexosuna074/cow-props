@@ -242,32 +242,3 @@ h1{font-size:22px}
 .cclegtop{flex-wrap:nowrap}.ccprob{flex-direction:column;margin-left:0;text-align:right}
 .subnav button{min-height:38px}
 @media(min-width:640px){.nav{display:flex;overflow-x:auto}.nav button{flex:1 0 auto;padding:8px 14px}.panel{padding:20px}h1{font-size:24px}}
-
-/* Minimal simplification (Dec 15, 2026): 5 tabs, bigger targets, whitespace */
-.nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;overflow:visible}
-.nav button{min-height:48px;font-size:14px;font-weight:700;border-radius:12px;padding:10px 2px}
-main{padding-top:18px}
-h1{font-size:26px;margin-bottom:6px}
-h2{font-size:19px}
-.sub{font-size:14.5px}
-.chip{min-height:44px;padding:10px 16px;font-size:13.5px}
-.mk button{min-height:44px;padding:10px 14px}
-.seg button{min-height:44px}
-.picklist{display:grid;gap:10px;margin:14px 0 18px}
-.pickrow{display:flex;gap:12px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;cursor:pointer}
-.pickrank{flex:none;width:28px;height:28px;border-radius:50%;background:#162540;color:var(--amber,#E8A33D);display:grid;place-items:center;font-weight:800}
-.pickmain{flex:1;min-width:0;font-size:16px;line-height:1.45}
-.pickwhy{color:var(--muted);font-size:13.5px;margin-top:4px;line-height:1.45}
-.pickprob{flex:none;text-align:center;display:grid;gap:2px;justify-items:center}
-.pickprob b{font-size:22px}
-.pickprob span{font-size:11px;color:var(--muted)}
-.simpledet{margin:10px 0;padding:6px 16px}
-.simpledet>summary{cursor:pointer;font-weight:700;font-size:15px;padding:12px 0;min-height:44px}
-.morelist{display:grid;gap:10px;margin-top:16px}
-.moreitem{display:flex;align-items:center;gap:12px;text-align:left;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-height:64px;cursor:pointer;color:var(--text)}
-.moretitle{font-weight:800;font-size:16px;flex:none}
-.moreitem .sub{flex:1}
-.morechev{font-size:22px;color:var(--muted)}
-.cccard{margin:16px 0}
-.ccleg{padding:16px 0}
-@media(max-width:600px){.nav button{font-size:13px}.moretitle{flex:1}.moreitem{flex-wrap:wrap}.moreitem .sub{flex:1 1 100%}}
