@@ -15,7 +15,7 @@ import pandas as pd
 import props_data as D
 from collections import Counter
 
-from props_ctx import (blended_dvp, game_date_int, key_returning, margin, position_blend, proj_minutes, rest_flags, similar_history, team_dates,
+from props_ctx import (blended_dvp, game_date_int, h2h_history, key_returning, load_history, margin, similar_teams_history, position_blend, proj_minutes, rest_flags, similar_history, team_dates,
                        team_last_gids, top2_usage, trigger, weighted_proj, team_pace_asof, role_similarity)
 from props_engine import dec, ev10, hit, imp, mean, model_probs3, model_probs_minutes, norm, project
 from props_filters import generic_filters, nba_filters
@@ -216,6 +216,22 @@ def build_league(lg):
     allowed = D.allowed_table(rows, stats)
     tctx = D.team_context(rows, inj, [s for s in stats if s in rows])
     rows_by_pid = {pid: g.reset_index(drop=True) for pid, g in rows.groupby("pid")}
+    # 5-year history (collect_history.py): cohort + h2h draw on past seasons,
+    # deduped against current rows by game+player (current row wins).
+    hist_rows, hist_by_pid, hist_seasons = load_history() if lg == "nba" else (None, {}, [])
+    if hist_rows is not None and len(hist_rows):
+        keep = [c for c in rows.columns if c in hist_rows.columns]
+        cur_rows = rows[keep].copy()
+        cur_rows["season"] = max(int(x.split("-")[0]) + 1 for x in hist_seasons) if hist_seasons else None
+        merged = pd.concat([hist_rows[keep + ["season"]], cur_rows], ignore_index=True)
+        merged = merged.drop_duplicates(["gid", "pid"], keep="last").sort_values(["date", "gid"])
+        cohort_rows = merged.reset_index(drop=True)
+        cohort_by_pid = {pid: g.reset_index(drop=True) for pid, g in cohort_rows.groupby("pid")}
+        print(f"  history: {len(hist_rows)} player-games, seasons {hist_seasons}")
+    else:
+        cohort_rows, cohort_by_pid = rows, rows_by_pid
+        if lg == "nba":
+            print("  history: no cache (run scripts/collect_history.py); cohort/h2h current-season only")
     pace_asof, pace_now = team_pace_asof(rows) if lg == "nba" else ({}, {})
     season_avg = rows.groupby("pid")[stats].mean()
     cohort_idx = {k: g for k, g in rows.groupby(["opp", "pos"])}
@@ -370,7 +386,7 @@ def build_league(lg):
         fos = [imp(o_) / (imp(o_) + imp(u_)) for o_, u_ in pairs]
         fair_o = float(np.mean(fos)) if fos else imp(ob) / (imp(ob) + imp(ub))
         # opponent history: similar-profile players vs this opponent, each vs his own prior-10 average (proxy for his line that night)
-        coh = similar_history(opp, pos, stat, mean(vals), pid, rows, rows_by_pid, season_avg) if lg == "nba" else {"n": 0, "ratio": None, "last3": [], "low_conf": True}
+        coh = similar_history(opp, pos, stat, mean(vals), pid, cohort_rows, cohort_by_pid, season_avg) if lg == "nba" else {"n": 0, "ratio": None, "last3": [], "low_conf": True}
         ctx = {"opp": opp, "soft_rank": al["soft_rank"] if al else None, "soft_n": al["n"] if al else 30,
                "allowed": al["allowed"] if al else None, "lg_allowed": al["lg"] if al else None, "hybrid": hybrid, "shares": shares,
                "dvp_label": pos, "dvp_pos": pos, "dvp_blend_note": ("hybrid: also plays " + "/".join(f"{k} {int(v * 100)}%" for k, v in shares.items()) + "; the projection uses a position blend, the number shown is the primary-position table value") if hybrid else None,
@@ -445,7 +461,8 @@ def build_league(lg):
             "dates": v20.date.astype(int).tolist(), "mins": v20.minutes.tolist() if lg == "nba" else [],
             "hit": {s: {"l3": hit(vals, line, 3, s == "over"), "l5": hit(vals, line, 5, s == "over"), "l10": hit(vals, line, 10, s == "over"),
                         "l20": hit(vals, line, 20, s == "over"), "season": hit(vals, line, 0, s == "over")} for s in ("over", "under")},
-            "h2h": {"vals": df[df.opp == opp][stat].astype(float).tolist()}, "proj": proj, "sd": sd,
+            "h2h": (h2h_history(pid, opp, stat) if lg == "nba" and hist_seasons else {"vals": df[df.opp == opp][stat].astype(float).tolist()}),
+            "similar": (similar_teams_history(pid, opp, stat, mean(vals)) if lg == "nba" and hist_seasons else None), "proj": proj, "sd": sd,
             "side": side, "m": rec, "ctx": {k: v for k, v in ctx.items() if k not in ("script",)}, "script": ctx["script"]["text"],
             "pos_ranks": {k[1]: {"rank": v["soft_rank"], "n": v["n"], "val": v["allowed"], "lg": v["lg"]} for k, v in allowed.items() if k[0] == opp and k[2] == stat},
             "shot": shot, "allowed": {"rank": ctx["soft_rank"], "n": ctx["soft_n"], "val": ctx["allowed"], "lg": ctx["lg_allowed"]},
