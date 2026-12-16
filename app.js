@@ -114,7 +114,7 @@ function viewTop() {
   const scopeLine = `<div class="warn" style="border-color:var(--pasture)"><b>Scope:</b> ${sc.scanned ?? l.props.length} main-line props scanned, ${sc.published ?? l.props.length} published across ${sc.games_with_lines ?? new Set(l.props.map(p => p.game)).size} of ${upGames.length} upcoming games${sc.games_on_slate != null ? ` (${sc.games_on_slate} games on the schedule)` : ''}.${(sc.games_without_lines || []).length ? ` <b>No lines posted yet:</b> ${esc(sc.games_without_lines.join(', '))}.` : ''}${(sc.teams_without_props || []).length ? ` <b>No published props:</b> ${esc(sc.teams_without_props.join(', '))} (their lines were single-book/unverified and excluded, not missing from the slate).` : ''} Excluded: ${exc || 'none'}${sc.steals_blocks_scanned_not_shown ? `; ${sc.steals_blocks_scanned_not_shown} steals/blocks props scanned and never shown` : ''}. Not every sportsbook is covered (DraftKings, PrizePicks and Underdog are not available to this app).</div>`;
   const det = (title, inner) => `<details class="panel" style="margin:8px 0" data-dk="${esc(title.split(' ')[0])}" ${DET_OPEN.has(title.split(' ')[0]) ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">${title}</summary>${inner}</details>`;
   const nInj = [...new Set(picks.flatMap(p => [p.team, p.opp]))].reduce((a, tm) => a + ((l.injuries || {})[tm] || []).filter(e => e.out || e.conflict).length, 0);
-  return `<h1>Cow's picks</h1>${alertsBanner()}${typeof cowPlayHtml === 'function' ? cowPlayHtml() : ''}<div class="sub">${esc(slate)} · ${upGames.length} games · best legs overall, no forced split. Tap a card to see why.</div>
+  return `<h1>Cow's picks</h1>${alertsBanner()}${typeof cowPlayHtml === 'function' ? cowPlayHtml() : ''}${cowGradeHtml()}<div class="sub">${esc(slate)} · ${upGames.length} games · best legs overall, no forced split. Tap a card to see why.</div>
   ${tpToggles()}${tpc ? `<div class="sub" style="margin-bottom:6px">Your filters are on (${tpc.pool} picks match).</div>` : ''}${favSections(picks)}
   ${det(`Filters${tpc ? ' · active' : ''}`, tpPanel())}${det(`Injury watch · ${nInj} listed on these teams`, injWatch(picks) + newsHtml)}${det('About this slate', scopeLine + warn)}
   ${(l.cow_watch || []).length ? det('Watch list · closest to playable', `<div class="panel watchlist">${l.cow_watch.map(w => { const p = P(w.id); return p ? `<div class="leg" data-open="${esc(p.id)}"><span class="sidebadge ${p.side === 'over' ? 'o' : 'u'}">${p.side.toUpperCase()}</span><div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(w.why)} · ${esc(p.cow.trigger.text)}</s></div><b class="odds">${p.score}</b></div>` : ''; }).join('')}<div class="sub" style="margin-top:6px">One number or one news item away. Not carded until they clear the bar.</div></div>`) : ''}
@@ -308,14 +308,38 @@ function healthHtml(R) {
   <div class="panel"><h2>Calibration</h2>${calibChart(R.calibration)}<div class="sub" style="margin-top:6px">Monthly refit: ${esc(F ? F.note : 'not run yet')}</div></div></div>`;
 }
 
+/* Cow Props self-grade: honest 1-10 from graded results only.
+   Top picks 40%, full-pass legs 30%, whole model 30%; each scored
+   5 + ROI*10 (breakeven = 5), clamped 1-10. Small samples labeled. */
+function cowGrade(R) {
+  R = R || window.RECORD || {};
+  const part = x => x && x.n ? Math.max(1, Math.min(10, 5 + (x.roi || 0) * 10)) : null;
+  const p = part(R.picks), f = part(R.full_pass), m = part(R.model);
+  const parts = [[p, .4], [f, .3], [m, .3]].filter(([v]) => v != null);
+  if (!parts.length) return null;
+  const w = parts.reduce((a, [, x]) => a + x, 0);
+  return {grade: parts.reduce((a, [v, x]) => a + v * x, 0) / w, p, f, m,
+          n: (R.picks || {}).n || 0, graded: R.graded || 0};
+}
+function cowGradeHtml() {
+  const G = cowGrade(); if (!G) return '';
+  const R = window.RECORD || {};
+  const cell = (label, v, x) => `<div><span class="mono">${label}</span><b>${v == null ? '–' : v.toFixed(1) + '/10'}</b><div class="sub">${x && x.n ? x.w + '-' + (x.n - x.w) + ' · ROI ' + (x.roi * 100).toFixed(1) + '%' : 'no graded legs yet'}</div></div>`;
+  const verdict = G.grade >= 8 ? 'Elite — the record backs the talk.' : G.grade >= 6.5 ? 'Good — winning, not proven yet.' : G.grade >= 5 ? 'Around breakeven — the record has not earned trust yet.' : 'Below breakeven — judge it by this number, not the pitch.';
+  return `<div class="panel" style="margin:14px 0;border-color:var(--amber,#d9a441)"><h2>Cow Props grade: ${G.grade.toFixed(1)}/10</h2>
+  <div class="sub">${verdict} Graded from official box scores, flat $10 at logged prices. ${G.n < 50 ? 'Top-pick sample is only ' + G.n + ' legs — this grade will move a lot until it is a few hundred.' : ''}</div>
+  <div class="kv" style="margin-top:10px">${cell('Top picks (40%)', G.p, R.picks)}${cell('Full-pass legs (30%)', G.f, R.full_pass)}${cell('Whole model (30%)', G.m, R.model)}</div>
+  <div class="sub" style="margin-top:8px">How it is scored: each part starts at 5/10 for breakeven and moves 1 point per 10% ROI. Full breakdown in the Record tab.</div></div>`;
+}
+
 function viewRec() {
   const R = window.RECORD || {};
   const row = (n, x) => x && x.n ? `<tr><td>${esc(n)}</td><td>${x.w}-${x.n - x.w}</td><td class="${hitCls(x.pct)}">${Math.round(x.pct * 100)}%</td><td>${Math.round(x.avg_p * 100)}%</td><td class="${x.profit10 >= 0 ? 'hg' : 'hr'}">${x.profit10 >= 0 ? '+' : '−'}$${Math.abs(x.profit10).toFixed(0)}</td><td class="${x.roi >= 0 ? 'hg' : 'hr'}">${(x.roi * 100).toFixed(1)}%</td></tr>` : '';
   const tbl = (title, o) => `<div class="panel"><h2>${title}</h2><table class="books"><tr><th></th><th>W-L</th><th>Hit</th><th>Model said</th><th>Profit/$10</th><th>ROI</th></tr>${Object.entries(o || {}).map(([k, v]) => row(k, v)).join('') || '<tr><td colspan="6" class="sub">Not enough graded picks yet.</td></tr>'}</table></div>`;
-  if (R.empty || !R.graded) return `<h1>Record</h1>${myBetsHtml()}${weeklyHtml(R)}${healthHtml(R)}<h2 style="margin-top:22px">Model record</h2><div class="sub">Every night the app logs its recommended side on every prop before tip (frozen at game start), then grades it from the official box score after the game. This is the real test of whether the filters and model beat the market.</div>
+  if (R.empty || !R.graded) return `<h1>Record</h1>${cowGradeHtml()}${myBetsHtml()}${weeklyHtml(R)}${healthHtml(R)}<h2 style="margin-top:22px">Model record</h2><div class="sub">Every night the app logs its recommended side on every prop before tip (frozen at game start), then grades it from the official box score after the game. This is the real test of whether the filters and model beat the market.</div>
   <div class="panel" style="margin-top:16px"><h2>No graded picks yet</h2><div class="sub">${R.total_logged || 0} props are logged and waiting. The first results appear after tonight's games finish and the 5 AM stats refresh runs. Until there are a few hundred graded picks, treat any record as noise.</div></div>`;
   const P = R.picks || {}, M = R.model || {};
-  return `<h1>Record</h1>${myBetsHtml()}${weeklyHtml(R)}${healthHtml(R)}<h2 style="margin-top:22px">Model record</h2><div class="sub">Graded from official box scores. Pushes and DNPs are excluded. Flat $10 at the price logged before tip. Small samples are noise — judge after a few hundred picks.</div>
+  return `<h1>Record</h1>${cowGradeHtml()}${myBetsHtml()}${weeklyHtml(R)}${healthHtml(R)}<h2 style="margin-top:22px">Model record</h2><div class="sub">Graded from official box scores. Pushes and DNPs are excluded. Flat $10 at the price logged before tip. Small samples are noise — judge after a few hundred picks.</div>
   <div class="grid2" style="margin-top:16px"><div class="panel"><h2>Top-5 picks</h2><div class="kv"><div><span class="mono">Record</span><b>${P.n ? P.w + '-' + (P.n - P.w) : '–'}</b></div><div><span class="mono">ROI</span><b class="${(P.roi || 0) >= 0 ? 'hg' : 'hr'}">${P.n ? (P.roi * 100).toFixed(1) + '%' : '–'}</b></div></div></div>
   <div class="panel"><h2>Whole model (every prop)</h2><div class="kv"><div><span class="mono">Hit rate vs model said</span><b>${M.n ? Math.round(M.pct * 100) + '% vs ' + Math.round(M.avg_p * 100) + '%' : '–'}</b></div><div><span class="mono">ROI</span><b class="${(M.roi || 0) >= 0 ? 'hg' : 'hr'}">${M.n ? (M.roi * 100).toFixed(1) + '%' : '–'}</b></div></div></div>
   ${tbl('Model probability bucket (calibration)', R.by_prob)}${tbl('Filters passed', R.by_filters)}${tbl('Filter profile (which filters failed; 5+ legs)', R.by_profile || {})}${tbl('Veto tier (all-pass vs capped vs excluded)', R.by_tier || {})}${tbl('Score band', R.by_band || {})}${tbl('By market', R.by_stat)}${tbl('By side', R.by_side)}</div>
