@@ -350,9 +350,10 @@ function askFindPlayer(q){
   const pool=[...(L().ask_players||[])];
   const seen=new Set(pool.map(p=>askNorm(p.player)));
   effProps().forEach(p=>{if(!seen.has(askNorm(p.player)))pool.push({pid:p.pid,player:p.player,team:p.team,pos:p.pos,dates:p.dates,opps:p.opps,mins:p.mins,stats:{}});});
+  Object.entries(HIST().players||{}).forEach(([pid,hp])=>{if(hp&&hp.name&&!seen.has(askNorm(hp.name))){pool.push({pid,player:hp.name,team:hp.team,pos:hp.pos,dates:[],opps:[],mins:[],stats:{}});seen.add(askNorm(hp.name));}});
   let best=null,bs=0;
   for(const p of pool){const f=askNorm(p.player),parts=f.split(' '),last=parts[parts.length-1];let sc=0;
-    if(q.includes(f))sc=100;else if(last.length>=4&&new RegExp('\\b'+last+'\\b').test(q))sc=85;
+    if(q.includes(f))sc=100;else if(last.length>=3&&new RegExp('\\b'+last+'\\b').test(q))sc=85;
     else if(parts[0].length>=4&&new RegExp('\\b'+parts[0]+'\\b').test(q)&&q.includes(last.slice(0,4)))sc=70;
     else{for(const w of q.split(' ')){if(w.length>=5&&askLev(w,last)<=2)sc=Math.max(sc,60-askLev(w,last)*5);}}
     if(sc>bs){bs=sc;best=p;}}
@@ -377,7 +378,7 @@ function askAnswer(q0){
   let tm=null; for(const [alias,code] of Object.entries(ASK_TEAMS)) if(new RegExp('\\b'+alias+'\\b').test(q))tm=code;
   if(!tm){const codes=[...new Set([...props.flatMap(p=>[p.team,p.opp]),...Object.keys(L().injuries||{}),...(L().ask_players||[]).map(p=>p.team)])];
     tm=codes.find(t=>new RegExp('\\b'+String(t).toLowerCase()+'\\b').test(q))||null;}
-  const who=/^(best|top|injuries|leaders?)\b/.test(q)?null:askFindPlayer(q.replace(/\bwemby\b/g,'wembanyama').replace(/\bscoot\b/g,'scoot henderson').replace(/\bshai\b/g,'gilgeous alexander').replace(/\bjokic\b/g,'jokic'));
+  const who=/^(best|top|injuries|leaders?)\b/.test(q)?null:askFindPlayer(q.replace(/\bwemby\b/g,'wembanyama').replace(/\bluka\b/g,'doncic').replace(/\bgiannis\b/g,'antetokounmpo').replace(/\bant\b/g,'anthony edwards').replace(/\bkat\b/g,'towns').replace(/\bsga\b/g,'gilgeous alexander').replace(/\bscoot\b/g,'scoot henderson').replace(/\bshai\b/g,'gilgeous alexander').replace(/\bjokic\b/g,'jokic'));
   const similarQ = /similar/.test(q);
   if(who && S.lg==='nba' && !/injur/.test(q) && (tm || similarQ)){
     /* Player vs team / vs similar ranked teams, from the 5-year history —
