@@ -39,16 +39,16 @@ function ccLeg(l, i) {
     <div class="cclegtop"><span class="ccrank">${i + 1}</span>
       <div class="cclegmain"><b>${esc(l.player)}</b> <span class="sidebadge ${l.side === 'over' ? 'o' : 'u'}">${l.side.toUpperCase()}</span>
       ${num(l.line)} ${esc(l.label)} <b class="odds">${fmtOdds(l.odds)}</b> <span class="sub">${esc(l.book || '')}</span>
-      <div class="sub">${esc(l.matchup)} · ${fmtTime(l.start)} · score ${l.score} · ${esc(l.tier)}</div></div>
-      <div class="ccprob"><b>${Math.round(l.p * 100)}%</b><span>model</span><span class="${l.edge > 0 ? 'hg' : 'hr'}">${l.edge > 0 ? '+' : ''}${l.edge} edge</span></div></div>
+      <div class="sub">${esc(l.matchup)} · ${fmtTime(l.start)}</div></div>
+      <div class="ccprob"><b>${Math.round(l.p * 100)}%</b><span>chance</span><span class="${l.edge > 0 ? 'hg' : 'hr'}">${l.edge > 0 ? '+' : ''}${l.edge} edge vs price</span></div></div>
     <div class="cowrow"><span class="cowpill ${esc(l.cow.matchup)}">Matchup ${esc(l.cow.matchup)} · #${l.matchup_rank} on card</span>
       <span class="cowpill trig">${esc(l.trigger)}</span></div>
     ${stale ? '<div class="warn ccstale">Stale leg: the line has moved past the trigger. Drop it or re-price at your book before playing.</div>' : ''}
     <p class="cowreason">${esc(l.reason)}</p>
     <p class="cowrisk"><b>Risk:</b> ${esc(l.risk)}</p>
-    <details class="cctrail"><summary>Reasoning trail — how Cow got here</summary>
+    <details class="cctrail"><summary>Why Cow picked this, step by step</summary>
       <ol>${(l.trail || []).map(s => `<li><b>${esc(s.k)}:</b> ${esc(s.t)}</li>`).join('')}</ol>
-      <div class="sub">CLV: ${esc(l.clv || 'unverified')}</div></details>
+      <div class="sub">Vs closing line: ${esc(l.clv || 'unverified')}</div></details>
   </article>`;
 }
 function ccCard(c) {
@@ -61,18 +61,18 @@ function ccCard(c) {
       <span class="pill">${esc(ccCountdown(c.tip))}</span></div>
     <div class="sub">${esc(c.note)} Last checked ${esc(fmtET(D.meta.generated))} · rebuilds every refresh until tip.</div>
     <div class="kv cckv">
-      <div><span class="mono">Combined odds</span><b>${c.combined_odds > 0 ? '+' : ''}${c.combined_odds}</b></div>
+      <div><span class="mono">Payout odds</span><b>${c.combined_odds > 0 ? '+' : ''}${c.combined_odds}</b></div>
       <div><span class="mono">Chance all hit</span><b>${pct(c.est_prob, 1)}</b><span class="sub">book implies ${pct(c.implied, 1)}</span></div>
-      <div><span class="mono">EV on $10</span><b class="${c.ev10 >= 0 ? 'hg' : 'hr'}">${c.ev10 >= 0 ? '+' : '−'}$${Math.abs(c.ev10).toFixed(2)}</b></div>
-      <div><span class="mono">Suggested stake</span><b>${c.stake ? '$' + c.stake : 'Pass'}</b></div>
+      <div><span class="mono">Expected value on $10</span><b class="${c.ev10 >= 0 ? 'hg' : 'hr'}">${c.ev10 >= 0 ? '+' : '−'}$${Math.abs(c.ev10).toFixed(2)}</b></div>
+      <div><span class="mono">Suggested bet</span><b>${c.stake ? '$' + c.stake : 'Pass'}</b></div>
     </div>
     <div class="sub">${esc(c.stake_note || '')}</div>
     <div class="cclegs">${c.legs.map(ccLeg).join('')}</div>
     <div class="ccfoot">
       <p><b>Matchup ranking (best to worst):</b> ${esc((c.matchup_rank || []).join(' · '))}</p>
       <p><b>Weakest leg:</b> ${esc(c.weakest.player)} ${esc(c.weakest.side)} ${num(c.weakest.line)} ${esc(c.weakest.label)} (${Math.round(c.weakest.p * 100)}%) — ${esc(c.weakest.why)}</p>
-      <p><b>Correlation:</b> ${esc(c.corr)}</p>
-      <p><b>Game script:</b> ${esc(c.script || 'unverified')}</p>
+      <p><b>Legs moving together:</b> ${esc(c.corr)}</p>
+      <p><b>How the game may go:</b> ${esc(c.script || 'unverified')}</p>
       <p><b>Watch:</b> ${esc(c.watch || '')}</p>
     </div>
     <button class="chip on" data-ccslip="${esc(c.kind)}|${esc(c.name)}">Add card to my slip</button>
@@ -97,14 +97,14 @@ function cowPlayHtml() {
 }
 function viewCowCards() {
   const l = L(), cards = l.cow_cards;
-  if (!cards) return `<h1>Cow's Cards</h1><div class="empty">${cowMark(34)}<div>No cards built for this league yet.</div></div>`;
+  if (!cards) return `<h1>Cards</h1><div class="empty">${cowMark(34)}<div>No cards built for this league yet.</div></div>`;
   const diff = ccChanges(cards);
   const banner = diff.changes.length ? `<div class="warn ccchange"><b>Card changed since you last looked${diff.since ? ' (' + new Date(diff.since).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) + ')' : ''}:</b><br>${diff.changes.map(esc).join('<br>')}<br>Cards below are already rebuilt with the swap and its trigger.</div>` : '';
   const watch = (l.cow_watch || []).map(w => { const p = P(w.id); return p ?
     `<div class="leg" data-open="${esc(p.id)}"><span class="sidebadge ${p.side === 'over' ? 'o' : 'u'}">${p.side.toUpperCase()}</span>
      <div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(w.why)} · ${esc(p.cow.trigger.text)}</s></div><b class="odds">${p.score}</b></div>` : ''; }).join('');
-  return `<h1>${cowMark(30)}Cow's Cards</h1>
-  <div class="sub">Chosen the exact way Cow picks in chat: super-deep scan of every player and market (steals/blocks scanned, never carded), Dec 1 parameters in order, matchup ranked on every leg as a flag not a veto, flagged or minutes risk is a drop, weakest leg named. ${esc(cards.scope.note)} Scanned ${cards.scope.scanned}, ${cards.scope.eligible} clear the bar. Living cards: rebuilt on every 15-minute refresh, locked at tip.</div>
+  return `<h1>Cards</h1>
+  <div class="sub">Cow's 4-leg parlays: best of the night, early games, late games, and one per game. They rebuild as lines and news change, and lock at tip. Tap a leg for its chart. ${esc(cards.scope.note)}</div>
   ${banner}
   ${sweatPanel()}
   ${ccCard(cards.best)}
