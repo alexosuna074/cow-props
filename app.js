@@ -366,6 +366,7 @@ function historyPanel(p) {
       `<button class="chip ${M.sim === k ? 'on' : ''}" data-sim="${k}">${esc(v.title)}</button>`).join('')}</div>
     <div class="sub">${head}</div>
     ${winTxt ? `<div class="hits" style="margin-top:10px">${winTxt}</div>` : ''}
+    ${games.length ? `<div style="overflow-x:auto;margin-top:10px">${barChart({vals: games.map(g => g.v), labels: games.map(g => (g.home ? 'vs ' : '@ ') + g.opp), dates: games.map(g => g.date), line: p.line, side: p.side, n: 10})}</div><div class="sub">Last ${Math.min(games.length, 10)} ${esc(p.label)} in this view vs tonight's ${p.line} line (green = ${p.side} hit).</div>` : ''}
     ${rows ? `<div style="overflow-x:auto;margin-top:10px"><table class="books"><tr><th>Date</th><th>Season</th><th>Opp</th><th>Min</th><th>Pts</th><th>Reb</th><th>Ast</th><th>3pm</th><th>PRA</th></tr>${rows}</table></div>`
            : '<div class="sub" style="margin-top:8px">No games in this view — unverified, not zero.</div>'}
     <div class="sub" style="margin-top:8px">Regular season only, ESPN box scores 2021-22 to current. Similar teams: ${esc(sim.method || 'unverified')}.</div></div>`;
