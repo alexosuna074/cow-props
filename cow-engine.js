@@ -242,14 +242,27 @@
       c.spread != null ? 'spread ' + fmt(c.spread) : 'spread unverified',
       'master-KB style/ratings snapshot Dec 1, 2026 (not re-pulled nightly): direction only, unverified for tonight'].join('; '));
     if (c.cohort && c.cohort.n) add('Opponent-history cohort',
-      'last ' + c.cohort.n + ' similar-profile players vs ' + p.opp + ' averaged ' +
+      'last ' + c.cohort.n + ' similar-profile players vs ' + p.opp +
+      (c.cohort.seasons && c.cohort.seasons.length ? ' (' + c.cohort.seasons.join(', ') + ')' : '') + ' averaged ' +
       Math.round(c.cohort.ratio * 100) + '% of their own season average' +
       (c.cohort.low_conf ? ' (low confidence sample)' : '') +
       (c.cohort.last3 && c.cohort.last3.length ? '; recent: ' + c.cohort.last3.map(function (x) {
         return x.name + ' ' + x.v + ' (avg ' + x.avg + ')'; }).join(', ') : ''));
     else add('Opponent-history cohort', 'unverified: no similar-profile cohort in feed');
-    if (!p.h2h || !p.h2h.vals || !p.h2h.vals.length)
-      add('Head-to-head', 'unverified: no prior meeting sample in feed');
+    if (p.h2h && p.h2h.vals && p.h2h.vals.length)
+      add('Head-to-head', p.h2h.vals.length + ' past meeting' + (p.h2h.vals.length > 1 ? 's' : '') +
+        ' vs ' + p.opp + (p.h2h.seasons && p.h2h.seasons.length ?
+          ' (' + p.h2h.seasons[0] + ' to ' + p.h2h.seasons[p.h2h.seasons.length - 1] + ')' : '') +
+        ': averaged ' + fmt(p.h2h.avg != null ? p.h2h.avg : p.h2h.vals.reduce(function (a, b) { return a + b; }, 0) / p.h2h.vals.length) +
+        ' ' + p.label.toLowerCase() + (p.h2h.min_avg ? ' in ' + fmt(p.h2h.min_avg) + ' min' : '') +
+        '; last meetings: ' + p.h2h.vals.slice(-3).join(', '));
+    else add('Head-to-head', 'unverified: no prior meeting in 5-year history');
+    if (p.similar && p.similar.defense && p.similar.defense.n)
+      add('Similar teams', 'last ' + p.similar.defense.n + ' vs similar-defense teams (' +
+        p.similar.defense.teams.join(', ') + '): averaged ' + fmt(p.similar.defense.avg) +
+        ' vs season average ' + fmt(p.similar.defense.season_avg) +
+        (p.similar.style && p.similar.style.n ? '; similar-playstyle (' + p.similar.style.teams.join(', ') +
+          '): ' + fmt(p.similar.style.avg) + ' over last ' + p.similar.style.n : ''));
     if (p.lg === 'nfl') add('Weather', 'unverified in this feed: check forecast before kickoff');
     add('Trigger', ev.trigger.text);
     return steps;
