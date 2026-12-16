@@ -222,12 +222,27 @@ _bf = pd.DataFrame({"id": [l["id"] for l in PLG.CARD_PICK_BACKFILL] + ["other"],
                     "is_pick": [0] * (len(PLG.CARD_PICK_BACKFILL) + 1)})
 _bf, _n1 = PLG.apply_card_pick_backfill(_bf)
 _bf, _n2 = PLG.apply_card_pick_backfill(_bf)
-check("card-pick backfill marks the Dec 15 card legs (incl. Champagnie under), idempotent, no dupes",
+check("card-pick backfill marks the Dec 15 card legs (incl. Champagnie + Carter unders), idempotent, no dupes",
       _n1 == len(PLG.CARD_PICK_BACKFILL) and _n2 == 0
       and list(_bf.is_pick) == [1] * len(PLG.CARD_PICK_BACKFILL) + [0]
       and len(_bf) == len(PLG.CARD_PICK_BACKFILL) + 1
       and any(l["player"] == "Julian Champagnie" and l["side"] == "under" and l["line"] == 17.5
-              for l in PLG.CARD_PICK_BACKFILL))
+              for l in PLG.CARD_PICK_BACKFILL)
+      and any(l["player"] == "Carter Bryant" and l["side"] == "under" and l["line"] == 7.5
+              and l["actual"] == 6.0 and l.get("odds_unknown") for l in PLG.CARD_PICK_BACKFILL))
+# Carter insert path: no logged row -> one synthetic graded win, odds unknown,
+# counts in W-L, excluded from ROI denominator; second apply is a no-op
+_ins = pd.DataFrame({"id": ["other"], "side": ["over"], "is_pick": [0], "result": [None],
+                     "profit10": [None], "p": [None], "reason": [None]})
+_ins, _ni1 = PLG.apply_card_pick_backfill(_ins)
+_carter = _ins[_ins.id == "nba-295567-5061568-ra"]
+_ins, _ni2 = PLG.apply_card_pick_backfill(_ins)
+_aggc = PLG._agg(pd.DataFrame({"result": ["win", "win"], "profit10": [10.0, None], "p": [0.6, None]}))
+check("Carter under 7.5 Reb+Ast inserts once as graded win, odds unknown, ROI priced-only",
+      len(_carter) == 1 and _carter.iloc[0]["result"] == "win" and _carter.iloc[0]["actual"] == 6.0
+      and pd.isna(_carter.iloc[0]["odds"]) and pd.isna(_carter.iloc[0]["profit10"])
+      and _ni2 == 0 and len(_ins[_ins.id == "nba-295567-5061568-ra"]) == 1
+      and _aggc["n"] == 2 and _aggc["w"] == 2 and _aggc["roi"] == 1.0 and _aggc["roi_n"] == 1)
 _pp = (Path(__file__).resolve().parent / "presented_picks.js").read_text()
 _po = (Path(__file__).resolve().parent / "props_out.py").read_text()
 check("presented picks (Cow's Play + cards) are logged as picks in the pipeline", "cow_play" in _pp and "cow_cards" in _pp and "presented_pick_ids" in _po)
