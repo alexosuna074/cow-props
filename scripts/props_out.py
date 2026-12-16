@@ -255,6 +255,32 @@ def slate_games(lg, games):
     return {"games_on_slate": total, "games_without_lines": missing}
 
 
+def presented_pick_ids(lg, res):
+    """Ids of every leg the app presents as a pick (headline picks, Cow's
+    Play, Cow's Cards/parlay legs), deduped, from the same JS engine the
+    browser runs. Only legs whose presented side matches the pipeline side
+    count, so grading never flips a leg. Fail-soft: {} on any error."""
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    try:
+        board = {"lg": {lg: {"props": res["props"], "games": res["games"]}}}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(clean(board), f)
+            path = f.name
+        script = Path(__file__).resolve().parent / "presented_picks.js"
+        out = subprocess.run(["node", str(script), path], capture_output=True, text=True, timeout=120)
+        os.unlink(path)
+        if out.returncode != 0:
+            print(f"  presented picks failed: {out.stderr.strip()[:200]}")
+            return set()
+        side_by_id = {p["id"]: p["side"] for p in res["props"]}
+        return {r["id"] for r in json.loads(out.stdout) if side_by_id.get(r["id"]) == r["side"]}
+    except Exception as e:
+        print(f"  presented picks failed: {e}")
+        return set()
+
+
 def main(build_league):
     import props_filters as _PF
     from zoneinfo import ZoneInfo
@@ -326,7 +352,12 @@ def main(build_league):
         else:
             try:
                 import picks_log
-                picks_log.log_props(lg, res["props"], {c["id"] for c in picks}, res["stats_through"])
+                # Log every app-presented pick (Cow's Play + Cow's Cards legs
+                # included), not just headline picks — Dec 16, 2026 fix after
+                # a 4/4 card never reached the record.
+                presented = presented_pick_ids(lg, res)
+                print(f"  presented picks logged: {len(presented)} (headline {len(picks)})")
+                picks_log.log_props(lg, res["props"], {c["id"] for c in picks} | presented, res["stats_through"])
             except Exception as e:   # logging must never break the app build
                 print("  pick log failed:", e)
         cons = consistency(lg, res)
