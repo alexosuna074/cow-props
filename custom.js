@@ -337,9 +337,9 @@ document.addEventListener('click', e => {
 
 /* ---- Ask tab: plain-English questions answered from the data in this app (no outside lookups, nothing invented) ---- */
 const ASK = {q: '', html: '', ai: '', err: '', busy: false};
-const ASK_TEAMS = {cleveland:'CLE','san antonio':'SA',denver:'DEN',portland:'POR',boston:'BOS','new york':'NY','los angeles':'LAL',miami:'MIA',milwaukee:'MIL',minnesota:'MIN',dallas:'DAL',houston:'HOU',phoenix:'PHX',sacramento:'SAC',utah:'UTAH',oklahoma:'OKC',chicago:'CHI',detroit:'DET',indiana:'IND',atlanta:'ATL',charlotte:'CHA',toronto:'TOR',orlando:'ORL',washington:'WSH',brooklyn:'BKN',philadelphia:'PHI','golden state':'GS','new orleans':'NO',memphis:'MEM',lakers:'LAL',knicks:'NY',warriors:'GS',celtics:'BOS',heat:'MIA',bucks:'MIL',wolves:'MIN',timberwolves:'MIN',nuggets:'DEN',spurs:'SA',cavs:'CLE',cavaliers:'CLE',blazers:'POR',sixers:'PHI','76ers':'PHI',hornets:'CHA',raptors:'TOR',magic:'ORL',hawks:'ATL',bulls:'CHI',pistons:'DET',pacers:'IND',nets:'BKN',wizards:'WSH',mavs:'DAL',mavericks:'DAL',rockets:'HOU',clippers:'LAC',grizzlies:'MEM',pelicans:'NO',suns:'PHX',kings:'SAC',jazz:'UTAH',thunder:'OKC'};
+const ASK_TEAMS = {cleveland:'CLE','san antonio':'SA',denver:'DEN',portland:'POR',boston:'BOS','new york':'NY','los angeles':'LAL',miami:'MIA',milwaukee:'MIL',minnesota:'MIN',dallas:'DAL',houston:'HOU',phoenix:'PHX',sacramento:'SAC',utah:'UTAH',oklahoma:'OKC',chicago:'CHI',detroit:'DET',indiana:'IND',atlanta:'ATL',charlotte:'CHA',toronto:'TOR',orlando:'ORL',washington:'WSH',brooklyn:'BKN',philadelphia:'PHI','golden state':'GS','new orleans':'NO',memphis:'MEM',lakers:'LAL',knicks:'NY',warriors:'GS',celtics:'BOS',heat:'MIA',bucks:'MIL',wolves:'MIN',timberwolves:'MIN',nuggets:'DEN',spurs:'SA',cavs:'CLE',cavaliers:'CLE',blazers:'POR',sixers:'PHI','76ers':'PHI',hornets:'CHA',raptors:'TOR',magic:'ORL',hawks:'ATL',bulls:'CHI',pistons:'DET',pacers:'IND',nets:'BKN',wizards:'WSH',mavs:'DAL',mavericks:'DAL',rockets:'HOU',clippers:'LAC',grizzlies:'MEM',pelicans:'NO',suns:'PHX',kings:'SAC',jazz:'UTAH',thunder:'OKC',pistons:'DET',cavaliers:'CLE',spurs:'SA',trailblazers:'POR','trail blazers':'POR',wolves:'MIN',mavs:'DAL',sixers:'PHI',dubs:'GS',celts:'BOS',knickerbockers:'NY'};
 const ASK_STATS = [['pra',/\bpra\b|pts\+reb\+ast|points rebounds (and )?assists/],['pr',/\bpr\b|pts\+reb|points (and )?rebounds/],['pa',/\bpa\b|pts\+ast|points (and )?assists/],['ra',/\bra\b|reb\+ast|rebounds (and )?assists/],
- ['threes',/three|3s\b|3-?pt|3-pointer|triples|3pm/],['rebounds',/rebound|rebs?\b|boards/],['assists',/assist|\bast\b|dimes/],
+ ['threes',/three|3s\b|3-?pt|3-pointer|triples|3pm/],['rebounds',/rebound|rebs?\b|\breb\b|boards/],['assists',/assist|\bast\b|dimes/],
  ['passing_yards',/passing yards|pass yards/],['passing_tds',/passing (td|touchdown)/],['passing_interceptions',/interception|\bint\b/],
  ['rushing_yards',/rushing yards|rush yards/],['receiving_yards',/receiving yards|rec yards/],['receptions',/reception|catches/],
  ['carries',/carr(y|ies)|rush attempts/],['completions',/completion/],['attempts',/pass attempts/],
@@ -371,7 +371,7 @@ function askVals(p,st){
   return prop?prop.vals:null;
 }
 function askAnswer(q0){
-  const q=askNorm(q0); if(!q)return '';
+  const q=askNorm(q0).replace(/\b(how does|how did|what does|what did|show me|tell me|give me|against|versus|playing|play|do|does|did|perform|performs|history|stats|average|averages|in his|his|the|a|an)\b/g,' ').replace(/\s+/g,' ').trim(); if(!q)return '';
   const props=effProps(), st=(ASK_STATS.find(([,re])=>re.test(q))||[])[0];
   const nm=/last (\d+)/.exec(q), n=/season|all games|this year/.test(q)?99:(nm?+nm[1]:10);
   const split=/\bhome\b/.test(q)?'home':/\baway\b|\broad\b/.test(q)?'away':'all';
@@ -442,7 +442,7 @@ function askAnswer(q0){
 function viewAsk() {
   const ex = ['Jalen Brunson points last 10', 'Embiid over 24.5 points last 10 home', 'Naz Reid threes last 15 away', 'best unders today', 'top overs rebounds', 'injuries MIN', 'best assists LAL', 'Wembanyama vs Cleveland last 10', 'Castle vs similar ranked teams', 'Scoot vs similar defense', 'Brunson vs Boston'];
   return `<h1>${cowMark(30)}Ask Cow</h1><div class="sub">Ask in plain English. Answers come only from the player logs, lines, model and injury data in this app — today's slate and this season. It won't answer from memory or guess.</div>
-  <div style="margin:10px 0;display:flex;gap:8px"><input id="askq" placeholder="e.g. Brunson points last 10 away" value="${esc(ASK.q)}" style="flex:1;max-width:520px"><button class="chip on" data-ask>Ask</button></div>
+  <div style="margin:10px 0;display:flex;gap:8px"><input id="askq" placeholder="Try: Brunson vs Boston rebounds · Jalen Brunson against the Celtics · Castle vs similar ranked teams threes" value="${esc(ASK.q)}" style="flex:1;max-width:520px"><button class="chip on" data-ask>Ask</button></div>
   <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">${ex.map(x => `<button class="chip" data-askex="${esc(x)}">${esc(x)}</button>`).join('')}</div>${ASK.busy ? '<div class="sub">Looking at the data…</div>' : ''}${ASK.err ? `<div class="warn">${esc(ASK.err)}</div>` : ''}${ASK.ai ? `<div class="panel"><div class="sub" style="margin-bottom:6px">Answered by Claude using only this app's data</div><div id="askout" style="white-space:pre-wrap">${esc(ASK.ai)}</div></div>` : (ASK.busy ? '<div class="panel"><div id="askout" style="white-space:pre-wrap"></div></div>' : '')}${ASK.html}`;
 }
 /* ---- Claude-powered answers: Claude may only use these functions, which read the data already in this page ---- */
