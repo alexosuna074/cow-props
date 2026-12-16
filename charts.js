@@ -35,7 +35,7 @@ function barChart({vals, labels, dates, line, side = 'over', n = 15, h = 270}) {
   const W = Math.max(560, v.length * 54 + 70), pad = {l: 38, r: 14, t: 24, b: 44};
   const mx = Math.max(line * 1.3, ...v, 1) * 1.1, iw = W - pad.l - pad.r, ih = h - pad.t - pad.b;
   const y = x => pad.t + ih - (x / mx) * ih, bw = Math.min(40, iw / v.length * .66), gap = iw / v.length;
-  let s = `<svg viewBox="0 0 ${W} ${h}" width="100%" style="min-width:${Math.min(W, 560)}px;max-height:${h}px" role="img">`;
+  let s = `<svg viewBox="0 0 ${W} ${h}" width="100%" style="max-width:100%;height:auto;max-height:${h}px" role="img">`;
   const ticks = 5;
   for (let i = 0; i <= ticks; i++) {
     const val = mx * i / ticks, yy = y(val);
