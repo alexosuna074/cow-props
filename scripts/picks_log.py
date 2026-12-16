@@ -372,10 +372,12 @@ def weekly_report(df):
     gr = df[df.result.isin(["win", "loss"])].copy()
     st = pd.to_datetime(gr.start, utc=True, errors="coerce")
     # Cow era only (Dec 15, 2026), same rule as the grade.
-    w = gr[st >= max(now() - pd.Timedelta(days=7), pd.Timestamp("2026-12-15T05:00:00Z"))]
+    era_start = pd.Timestamp("2026-12-15T05:00:00Z")
+    era = gr[st >= era_start]  # Cow era only: pre-Cow legs count nowhere in this report
+    w = gr[st >= max(now() - pd.Timedelta(days=7), era_start)]
     cal = json.loads((ROOT / "picks" / "calibration.json").read_text()) if (ROOT / "picks" / "calibration.json").exists() else {}
-    out = {"generated": now().isoformat(timespec="seconds"), "n_week": int(len(w)), "n_all_graded": int(len(gr)), "shrink": cal.get("shrink", 0.5),
-           "shrink_applied": bool(cal.get("applied")), "refit_needs": max(0, 300 - int(len(gr)))}
+    out = {"generated": now().isoformat(timespec="seconds"), "n_week": int(len(w)), "n_all_graded": int(len(era)), "since": "2026-12-15", "shrink": cal.get("shrink", 0.5),
+           "shrink_applied": bool(cal.get("applied")), "refit_needs": max(0, 300 - int(len(era)))}
 
     def line(g):
         a = _agg(g)
@@ -390,7 +392,7 @@ def weekly_report(df):
         if len(b):
             out["by_prob"][f"{int(lo * 100)}-{int(lo * 100) + 5}%"] = {"n": int(len(b)), "model": round(float(b.p.mean()), 3), "actual": round(float((b.result == "win").mean()), 3)}
     L = [f"# Weekly report (games finished in the last 7 days; generated {out['generated']})", "",
-         f"Graded legs this week: {out['n_week']} (all time {out['n_all_graded']}). Shrink {out['shrink']} ({'fitted' if out['shrink_applied'] else 'default; refit only after 300 graded legs, ' + str(out['refit_needs']) + ' to go'}).", ""]
+         f"Graded legs this week: {out['n_week']} (Cow era since Dec 15, 2026: {out['n_all_graded']}; pre-Cow legs excluded). Shrink {out['shrink']} ({'fitted' if out['shrink_applied'] else 'default; refit only after 300 graded legs, ' + str(out['refit_needs']) + ' to go'}).", ""]
     for title, d in (("By tier", out["by_tier"]), ("By tier label", out["by_label"]), ("By displayed score band", out["by_score"])):
         L += [f"## {title}", "", "| group | legs | hit rate | model said | ROI at $10 |", "|---|---|---|---|---|"]
         L += [f"| {k} | {v['n']} | {v['pct']:.0%} | {v['avg_p']:.0%} | {v['roi']:+.1%} |" for k, v in d.items() if v.get("n")] or ["| none graded yet | | | | |"]
