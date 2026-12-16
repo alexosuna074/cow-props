@@ -308,6 +308,9 @@ CARD_PICK_BACKFILL = [
     {"id": "nba-295567-4845367-threes", "player": "Stephon Castle", "side": "over", "line": 1.5, "actual": 3.0},
     {"id": "nba-295567-3992-pa", "player": "James Harden", "side": "over", "line": 23.5, "actual": 33.0},
     {"id": "nba-295568-4683678-rebounds", "player": "Scoot Henderson", "side": "over", "line": 2.5, "actual": 4.0},
+    # Added Dec 16 at Alejandro's order: presented in the app/agreed card
+    # earlier Dec 15, dropped pre-tip after Harper ruled out; still counts.
+    {"id": "nba-295567-4592479-pra", "player": "Julian Champagnie", "side": "under", "line": 17.5, "actual": 12.0},
 ]
 
 
