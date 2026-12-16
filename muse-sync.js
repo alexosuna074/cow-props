@@ -20,10 +20,14 @@
   (L.props || []).forEach(function (p) {
     if (p.h2h && p.h2h.games) hist[p.pid + '|' + p.stat + '|' + p.opp] = p;
   });
+  /* Standalone history file (5-year dataset) fills gaps when the pipeline
+     data.js predates the history build. */
+  var CH = window.COW_HISTORY || {};
+  Object.keys(CH).forEach(function (k) { if (!hist[k]) hist[k] = CH[k]; });
   B.props.forEach(function (p) {
     p.dates = p.dates || [];
     var hp = hist[p.pid + '|' + p.stat + '|' + p.opp];
-    if (hp) { p.h2h = hp.h2h; p.similar = hp.similar; p.ctx = p.ctx || {}; if (hp.ctx && hp.ctx.cohort) p.ctx.cohort = hp.ctx.cohort; }
+    if (hp) { p.h2h = hp.h2h; p.similar = hp.similar; p.ctx = p.ctx || {}; var coh = (hp.ctx && hp.ctx.cohort) || hp.cohort; if (coh) p.ctx.cohort = coh; }
     if (!p.h2h) p.h2h = {vals: []};
     if (!p.ladder) p.ladder = [];
     p.q = !!p.q;
