@@ -330,15 +330,46 @@ function viewInj() {
 }
 
 /* ---------------------------------------------------------------- detail modal */
-const M = {id: null, side: 'over', line: null, n: 15};
+const M = {id: null, side: 'over', line: null, n: 15, sim: 'opp'};
 function openDetail(id) {
   const p = P(id); if (!p) return;
-  M.id = id; M.side = p.side; M.line = p.line; M.n = 15;
+  M.id = id; M.side = p.side; M.line = p.line; M.n = 15; M.sim = 'opp';
   $('#ov').classList.add('show'); document.body.style.overflow = 'hidden';
   history.replaceState(null, '', '#/p/' + encodeURIComponent(id));
   detail();
 }
 function closeDetail() { $('#ov').classList.remove('show'); document.body.style.overflow = ''; history.replaceState(null, '', '#/' + S.view); }
+
+/* 5-year history panel: vs tonight's opponent / similar-defense teams /
+   similar-playstyle teams. Data embedded per prop at build time from
+   scripts/collect_history.py (regular season, sample + seasons labeled). */
+function historyPanel(p) {
+  if (p.lg !== 'nba' || !p.h2h) return '';
+  const sim = p.similar || {};
+  const views = {opp: {title: 'Vs ' + p.opp, rec: p.h2h},
+                 defense: {title: 'Similar defense', rec: sim.defense},
+                 style: {title: 'Similar playstyle', rec: sim.style}};
+  const cur = views[M.sim] || views.opp, rec = cur.rec || {};
+  const games = rec.games || [];
+  const win = rec.windows || {};
+  const winTxt = ['l3', 'l5', 'l10'].filter(k => win[k]).map(k =>
+    `<div><b>${win[k].v}</b><span>${k.toUpperCase()} avg ${esc(p.label)} (n=${win[k].n}) · ${win[k].pts} pts · ${win[k].reb} reb · ${win[k].ast} ast · ${win[k].tpm} 3pm · ${win[k].pra} PRA · ${win[k].min} min</span></div>`).join('');
+  const seasons = rec.seasons && rec.seasons.length ? [...new Set(rec.seasons)].join(', ') : 'unverified';
+  const head = M.sim === 'opp'
+    ? `${games.length ? rec.gp + ' past meetings vs ' + esc(p.opp) : 'No past meetings vs ' + esc(p.opp) + ' in the 5-year history'} · seasons: ${esc(seasons)}`
+    : `Last ${rec.n || 0} games vs teams similar to ${esc(p.opp)} (${esc((rec.teams || []).join(', ') || 'unverified')}) · seasons: ${esc(seasons)}` +
+      (rec.avg != null ? ` · averaged <b>${rec.avg}</b> ${esc(p.label)} vs season average ${rec.season_avg} (${rec.ratio}x)` : '');
+  const rows = games.slice().reverse().map(g =>
+    `<tr><td>${fmtDate(g.date)}</td><td>${esc(g.season)}</td><td>${g.home ? 'vs' : '@'} ${esc(g.opp)}</td><td>${g.min}</td><td><b>${g.pts}</b></td><td>${g.reb}</td><td>${g.ast}</td><td>${g.tpm}</td><td>${g.pra}</td></tr>`).join('');
+  return `<div class="panel" style="grid-column:1/-1"><h2>History vs opponent & similar teams (5 years)</h2>
+    <div class="chips" style="margin:6px 0">${Object.entries(views).map(([k, v]) =>
+      `<button class="chip ${M.sim === k ? 'on' : ''}" data-sim="${k}">${esc(v.title)}</button>`).join('')}</div>
+    <div class="sub">${head}</div>
+    ${winTxt ? `<div class="hits" style="margin-top:10px">${winTxt}</div>` : ''}
+    ${rows ? `<div style="overflow-x:auto;margin-top:10px"><table class="books"><tr><th>Date</th><th>Season</th><th>Opp</th><th>Min</th><th>Pts</th><th>Reb</th><th>Ast</th><th>3pm</th><th>PRA</th></tr>${rows}</table></div>`
+           : '<div class="sub" style="margin-top:8px">No games in this view — unverified, not zero.</div>'}
+    <div class="sub" style="margin-top:8px">Regular season only, ESPN box scores 2021-22 to current. Similar teams: ${esc(sim.method || 'unverified')}.</div></div>`;
+}
 
 function detail() {
   const p = P(M.id), side = M.side, line = M.line, m = p.m[side], custom = line !== p.line;
@@ -373,6 +404,7 @@ function detail() {
       <div class="sub" style="margin-top:10px">${esc(p.script)}</div>
       ${((p.ctx.cohort || {}).last3 || []).map(c => `<div class="prow" style="background:var(--panel2)"><div class="n">${esc(c.name)}<s>${esc(c.team)} · ${fmtDate(c.date)} · same position</s></div><span class="sub">avg ${c.avg}</span><div class="v ${c.v > c.avg ? 'hi' : 'lo'}">${c.v}</div></div>`).join('')}
       </div>
+    ${historyPanel(p)}
     ${p.lg === 'nba' && D.lg.nba.zones[p.opp] ? `<div class="panel"><h2>Shot map vs ${esc(p.opp)}</h2>${shotMap(D.lg.nba.dots[p.pid], D.lg.nba.zones[p.opp], p.opp)}</div>` : ''}
     <div class="panel"><h2>Role, usage & injuries</h2><div class="sub" style="color:var(--text)">${esc(p.ctx.role || '')}${p.ctx.usg ? ` · usage ${p.ctx.usg}% · assist rate ${p.ctx.ast_pct}%` : ''}${p.ctx.min_l5 ? ` · minutes L5 ${p.ctx.min_l5} (season ${p.ctx.min_season})` : ''}</div>
       ${(p.ctx.inj_notes || []).map(n => `<div class="fl"><div class="d u">!</div><div>${esc(n)}</div></div>`).join('') || '<div class="sub" style="margin-top:8px">No relevant injuries flagged.</div>'}</div>
@@ -404,7 +436,7 @@ function openPlayer(lg, pid) {
 
 /* ---------------------------------------------------------------- events */
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-alerts-seen],[data-logbet],[data-delbet],[data-exportbets],[data-alerts],[data-slip],[data-unslip],[data-clearslip],[data-slipbtn],[data-team],[data-lg],[data-view],[data-open],[data-close],[data-side],[data-step],[data-n],[data-resetline],[data-tog],[data-mk],[data-more],[data-pl],[data-xpl],[data-gameprops],[data-gf]');
+  const t = e.target.closest('[data-alerts-seen],[data-logbet],[data-delbet],[data-exportbets],[data-alerts],[data-slip],[data-unslip],[data-clearslip],[data-slipbtn],[data-team],[data-lg],[data-view],[data-open],[data-close],[data-side],[data-step],[data-n],[data-resetline],[data-tog],[data-mk],[data-more],[data-pl],[data-xpl],[data-gameprops],[data-gf],[data-sim]');
   if (!t) { if (!e.target.closest('.search')) $('#sugg').classList.remove('show'); if (e.target.id === 'ov') closeDetail(); return; }
   const d = t.dataset;
   if ('logbet' in d) logBet();
@@ -424,6 +456,7 @@ document.addEventListener('click', e => {
   else if (d.side) { M.side = d.side; detail(); }
   else if (d.step) { M.line = Math.max(0, +(M.line + +d.step).toFixed(1)); detail(); }
   else if (d.n) { M.n = +d.n; detail(); }
+  else if (d.sim) { M.sim = d.sim; detail(); }
   else if ('resetline' in d) { M.line = P(M.id).line; detail(); }
   else if (d.tog) { S[d.tog] = !S[d.tog]; S.limit = 2000; render(); }
   else if (d.mk) { S.mk = d.mk; S.limit = 2000; render(); }
