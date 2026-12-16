@@ -328,7 +328,9 @@ def _weekly(gr, df):
     if gr.empty:
         return {"n": 0}
     ga = pd.to_datetime(gr.graded_at, utc=True, errors="coerce")
-    w = gr[ga >= now() - pd.Timedelta(days=7)]
+    st = pd.to_datetime(gr.start, utc=True, errors="coerce")
+    # Cow era only (Dec 15, 2026): weekly self-report never counts pre-Cow legs.
+    w = gr[(ga >= now() - pd.Timedelta(days=7)) & (st >= pd.Timestamp("2026-12-15T05:00:00Z"))]
     w = w[w.result.isin(["win", "loss"])]
     if w.empty:
         return {"n": 0}
@@ -369,7 +371,8 @@ def weekly_report(df):
     Shrinkage is never refit here: calibrate.py does that, and only at 300+ graded legs."""
     gr = df[df.result.isin(["win", "loss"])].copy()
     st = pd.to_datetime(gr.start, utc=True, errors="coerce")
-    w = gr[st >= now() - pd.Timedelta(days=7)]
+    # Cow era only (Dec 15, 2026), same rule as the grade.
+    w = gr[st >= max(now() - pd.Timedelta(days=7), pd.Timestamp("2026-12-15T05:00:00Z"))]
     cal = json.loads((ROOT / "picks" / "calibration.json").read_text()) if (ROOT / "picks" / "calibration.json").exists() else {}
     out = {"generated": now().isoformat(timespec="seconds"), "n_week": int(len(w)), "n_all_graded": int(len(gr)), "shrink": cal.get("shrink", 0.5),
            "shrink_applied": bool(cal.get("applied")), "refit_needs": max(0, 300 - int(len(gr)))}
