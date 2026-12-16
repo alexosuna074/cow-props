@@ -542,10 +542,31 @@ def _read_record(path=None):
 
 
 def _richer_agg(fresh, shipped):
-    """Fresh aggregate wins only when at least as rich (n, then wins):
-    a partial cache missing Dec 15 can never downgrade 4-2 / card 4/4."""
+    """Fresh aggregate wins only when at least as rich in BOTH n and wins:
+    a partial cache missing Dec 15 can never downgrade 4-2 / card 4/4, and
+    a divergent cache log (run 57: model 82/183 vs shipped 100/178, picks
+    4-1 vs 4-2) can never overwrite the shipped record just by having
+    more rows."""
     f, s = fresh or {"n": 0}, shipped or {"n": 0}
-    return f if (f.get("n", 0), f.get("w", 0)) >= (s.get("n", 0), s.get("w", 0)) else s
+    return f if f.get("n", 0) >= s.get("n", 0) and f.get("w", 0) >= s.get("w", 0) else s
+
+
+def _record_needs_merge(shipped, fresh):
+    """Merge (instead of fresh overwrite) when the fresh log is smaller
+    than shipped OR any shipped Cow-era aggregate is richer than fresh.
+    Run 57 bypassed the merge because the CI cache log had MORE rows
+    (1,801 > 1,793) yet poorer aggregates, clobbering picks 4-2 -> 4-1
+    and model 100/178 -> 82/183."""
+    if not shipped or not fresh:
+        return False
+    if fresh.get("total_logged", 0) < shipped.get("total_logged", 0):
+        return True
+    se, fe = shipped.get("cow_era") or {}, fresh.get("cow_era") or {}
+    for k in ("picks", "card_picks", "full_pass", "model"):
+        s, f = se.get(k) or {}, fe.get(k) or {}
+        if s.get("n", 0) > f.get("n", 0) or s.get("w", 0) > f.get("w", 0):
+            return True
+    return False
 
 
 def merge_record(shipped, fresh):
@@ -657,16 +678,20 @@ def summarize():
                 "grade_errors": (json.loads(ERRORS.read_text()) if ERRORS.exists() else []), "recent": json.loads(pd.concat([picks.sort_values("graded_at").tail(40)]).fillna("").to_json(orient="records")),
                 "pending": json.loads(pend.fillna("").to_json(orient="records")),
                 "actuals": {r.id: (None if pd.isna(r.actual) else float(r.actual)) for r in gr.itertuples() if r.result in ("win", "loss", "push", "void")}}
-        if data["total_logged"] < _existing_total():
-            # Smaller cache log: never downgrade the shipped archive, but
-            # fresh Cow-era picks/grading must still surface (merge_record).
-            merged = merge_record(_read_record(), data)
+        _shipped = _read_record()
+        if _record_needs_merge(_shipped, data):
+            # Smaller or aggregate-poorer cache log: never downgrade the
+            # shipped archive/record, but fresh Cow-era picks/grading must
+            # still surface (merge_record).
+            merged = merge_record(_shipped, data)
             if merged is None:
-                print(f"record.js kept: log has {data['total_logged']} rows, shipped record has {_existing_total()}; no newer Cow-era picks in cache log")
-                return
-            print(f"record.js merged: log has {data['total_logged']} rows < shipped {_existing_total()}; "
-                  f"Cow-era pending picks {merged['cow_era']['pending_picks']}, graded {merged['cow_era']['graded']} overlaid, archive kept")
-            data = merged
+                if data["total_logged"] < _existing_total():
+                    print(f"record.js kept: log has {data['total_logged']} rows, shipped record has {_existing_total()}; no newer Cow-era picks in cache log")
+                    return
+            else:
+                print(f"record.js merged: log has {data['total_logged']} rows, shipped record has {_existing_total()}; "
+                      f"Cow-era pending picks {merged['cow_era']['pending_picks']}, graded {merged['cow_era']['graded']} overlaid, archive kept")
+                data = merged
     OUT.write_text("window.RECORD = " + json.dumps(data, separators=(",", ":")) + ";\n")
 
 
