@@ -217,10 +217,17 @@ _pb = (Path(__file__).resolve().parent / "props_build.py").read_text()
 check("injury whitelist in props_build passes src / disagree / x_unavailable through to the cards", '"src": e.get("src")' in _pb and '"disagree": bool(e.get("disagree"))' in _pb and '"x_unavailable"' in _pb)
 
 # Dec 15 card-pick backfill: marks logged rows as picks once, deduped, idempotent
-_bf = pd.DataFrame({"id": [l["id"] for l in PLG.CARD_PICK_BACKFILL] + ["other"], "side": ["over"] * 5, "is_pick": [0, 0, 0, 0, 0]})
+_bf = pd.DataFrame({"id": [l["id"] for l in PLG.CARD_PICK_BACKFILL] + ["other"],
+                    "side": [l["side"] for l in PLG.CARD_PICK_BACKFILL] + ["over"],
+                    "is_pick": [0] * (len(PLG.CARD_PICK_BACKFILL) + 1)})
 _bf, _n1 = PLG.apply_card_pick_backfill(_bf)
 _bf, _n2 = PLG.apply_card_pick_backfill(_bf)
-check("card-pick backfill marks the 4 Dec 15 card legs, idempotent, no dupes", _n1 == 4 and _n2 == 0 and list(_bf.is_pick) == [1, 1, 1, 1, 0] and len(_bf) == 5)
+check("card-pick backfill marks the Dec 15 card legs (incl. Champagnie under), idempotent, no dupes",
+      _n1 == len(PLG.CARD_PICK_BACKFILL) and _n2 == 0
+      and list(_bf.is_pick) == [1] * len(PLG.CARD_PICK_BACKFILL) + [0]
+      and len(_bf) == len(PLG.CARD_PICK_BACKFILL) + 1
+      and any(l["player"] == "Julian Champagnie" and l["side"] == "under" and l["line"] == 17.5
+              for l in PLG.CARD_PICK_BACKFILL))
 _pp = (Path(__file__).resolve().parent / "presented_picks.js").read_text()
 _po = (Path(__file__).resolve().parent / "props_out.py").read_text()
 check("presented picks (Cow's Play + cards) are logged as picks in the pipeline", "cow_play" in _pp and "cow_cards" in _pp and "presented_pick_ids" in _po)
