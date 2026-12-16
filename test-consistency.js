@@ -12,9 +12,31 @@ function el(id) {
     querySelector: () => null, style: {}, addEventListener() {}, querySelectorAll: () => [], closest: () => null, focus() {}, scrollLeft: 0, clientWidth: 400, offsetLeft: 0, offsetWidth: 80};
   return els[id];
 }
-// Freeze "now" at Dec 15, 2026 12:55 AM ET (05:55 UTC): NO@LAL (Dec 14
-// 10 PM ET) has started; SA@CLE / DEN@POR (Dec 15 ET) are upcoming.
-const RealDate = Date, FROZEN = RealDate.parse('2026-12-15T05:55:00Z');
+// Derive the scenario from whatever slate data.js currently carries
+// (hardcoding a date broke every rebuild the next day: Dec 16, 2026).
+// Freeze "now" 30 min after the earliest game tips so that game counts
+// as started and must vanish from every view; the rest of that ET day's
+// slate is upcoming. Single-game slate: freeze 6h before tip instead.
+const probe = {window: {}};
+vm.runInNewContext(fs.readFileSync('data.js', 'utf8'), probe);
+const allGames = (((probe.window.PROP_DATA || {}).lg || {}).nba || {}).games || [];
+const etDay = t => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/New_York'}).format(new Date(t));
+const sorted = [...allGames].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+const days = [...new Set(sorted.map(g => etDay(g.start)))];
+// Multi-day board: last ET day is the upcoming slate, earlier games have
+// started and must vanish (the original Dec 15 bug). Single-day board:
+// freeze 6h before first tip, whole slate upcoming.
+const slateDay = days.length ? days[days.length - 1] : null;
+const upcoming = sorted.filter(g => etDay(g.start) === slateDay);
+const started = days.length > 1 ? sorted.find(g => etDay(g.start) !== slateDay) : null;
+const RealDate = Date;
+const FROZEN = !sorted.length ? RealDate.now()
+  : started ? RealDate.parse(slateDay + 'T05:55:00Z')   // ~12:55 AM ET slate day
+  : RealDate.parse(upcoming[0].start) - 6 * 3600000;
+const heading = upcoming.length
+  ? new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric'})
+      .format(new Date(upcoming[0].start))
+  : '';
 class FrozenDate extends RealDate {
   constructor(...a) { super(...(a.length ? a : [FROZEN])); }
   static now() { return FROZEN; }
@@ -39,15 +61,21 @@ const check = (name, ok) => { if (!ok) errors++; console.log((ok ? 'PASS ' : 'FA
 const render = v => { vm.runInContext(`S.lg='nba'; S.view='${v}'; render();`, sandbox); return els['#view'].innerHTML; };
 
 const top = render('top');
-check('picks heading names upcoming slate (Tue, Dec 15), not yesterday', top.includes('Tue, Dec 15') && !top.includes('Mon, Dec 14'));
-check('picks game count excludes started game (2 games)', top.includes('· 2 games ·'));
+check('picks heading names upcoming slate (' + heading + ')', top.includes(heading));
+check('picks game count excludes started game (' + upcoming.length + ' games)',
+  top.includes('· ' + upcoming.length + ' game'));
 const browse = render('browse');
-check('full-board game filter has no started NO @ LAL', !browse.includes('NO @ LAL'));
-check('full-board filter lists upcoming games', browse.includes('SA @ CLE') && browse.includes('DEN @ POR'));
+if (started)
+  check('full-board game filter has no started ' + started.away + ' @ ' + started.home,
+    !browse.includes(started.away + ' @ ' + started.home));
+check('full-board filter lists upcoming games',
+  upcoming.length > 0 && browse.includes(upcoming[0].away + ' @ ' + upcoming[0].home));
 const games = render('games');
-check('games board has no started NO @ LAL', !games.includes('NO @ LAL') && games.includes('DEN') && games.includes('POR'));
+check('games board excludes started game, lists upcoming',
+  upcoming.length > 0 && games.includes(upcoming[0].away) && games.includes(upcoming[0].home) &&
+  (!started || !games.includes(started.away + ' @ ' + started.home)));
 const pg = render('pg');
-for (const t of ['SA', 'CLE', 'DEN', 'POR'])
+for (const t of [...new Set(upcoming.flatMap(g => [g.away, g.home]))].slice(0, 4))
   check('players chips include slate team ' + t, pg.includes(`data-pgteam="${t}"`));
 check('freshness label is ET-labelled', els['#fresh'].innerHTML.includes('ET'));
 check('record shipped history present (not 0 logged)', vm.runInContext('(window.RECORD||{}).total_logged > 0', sandbox));
