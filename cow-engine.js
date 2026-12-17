@@ -139,14 +139,31 @@
     if (mr) gates.push('minutes risk (' + mr + '): a flag here is a drop');
     if (!trig.passes) gates.push('trigger fail at ' + fmt(p.line) + (trig.play != null ? ' (playable ' + fmt(trig.play) + ')' : ''));
     if (m.odds != null && m.odds < -160 && edge < 0.04) gates.push('juice ' + m.odds + ' without +4 pts of edge to pay for it');
-    /* Injury-inflated minutes (Alejandro Dec 15, Champagnie): an under on a
-       starter whose team is missing 3+ rotation players can die on minutes
-       alone (30+), whatever recent production says. Flagged risk = drop. */
+    /* Injury-inflated minutes (Alejandro Dec 15, Champagnie; softened
+       Dec 17 at his order): an under on a starter whose team is missing 3+
+       rotation players can die on minutes alone (30+). But Champagnie's
+       unders hit Dec 15 (12 vs 17.5) and Dec 16 (15 vs 18.5) at big
+       minutes, and Murray under 4.5 reb was excluded Dec 17 despite 13/13
+       filters — minutes up does not mean production up. So: score penalty
+       + honest risk flag, never exclusion. Penalty is small when the
+       matchup favors the under a lot and/or the prop is genuinely good
+       (strong edge + projection gap), large when matchup is neutral/fights
+       or the edge is thin. Base 8 score points, scaled, capped 1..11. */
     var matesOut = ((p.ctx && p.ctx.inj_notes) || []).join(' ');
     var nOut = /Teammates out: (.+)/.test(matesOut) ? RegExp.$1.split(',').length : 0;
     var pmx = p.pm || (p.ctx && p.ctx.pm);
-    if (side === 'under' && p.ctx && p.ctx.starter && nOut >= 3 && pmx && pmx.high >= 30)
-      gates.push('injury-inflated minutes risk: ' + nOut + ' teammates out, minutes could hit ' + fmt(pmx.high));
+    var injMin = null;
+    if (side === 'under' && p.ctx && p.ctx.starter && nOut >= 3 && pmx && pmx.high >= 30) {
+      var muScale = mu.pts >= 2 ? 0.35 : mu.verdict === 'helps' ? 0.55
+        : mu.verdict === 'fights' ? 1.4 : 1.0;
+      var goodScale = (edge >= 0.04 && gap >= 0.25) ? 0.5
+        : (edge >= 0.02 || gap >= 0.20) ? 0.75 : 1.15;
+      var penalty = r1(clamp(8 * muScale * goodScale, 1, 11));
+      injMin = {nOut: nOut, high: pmx.high, penalty: penalty,
+        text: 'Injury-inflated minutes risk: ' + nOut + ' teammates out, minutes could hit ' +
+          fmt(pmx.high) + ' — flagged and docked ' + fmt(penalty) + ' pts, not excluded' +
+          (mu.verdict === 'helps' ? ' (matchup favors this under)' : '') + '.'};
+    }
     if (p.status && p.status.s === 'Out') gates.push('listed Out');
     if (p.line < 2.5 && chips.some(function (c) { return c.id === 'F1' && c.pass === false; })) gates.push('tiny line without a real role');
     /* Dec 1 assist rule: floor of 4 in 8 of last 10, clear primary creator.
@@ -166,10 +183,12 @@
     else if (fails.length === 0) { tier = 'Clean'; score = r1(clamp(80 + 0.20 * raw, 80, 100)); }
     else if (fails.some(function (c) { return c.id === 'F1' || c.id === 'F2'; })) { tier = 'Capped'; score = Math.min(r1(raw), 69); }
     else { tier = 'Minor fail'; score = r1(clamp(70 + 0.09 * raw, 70, 79.9)); }
+    if (injMin && !gates.length) score = r1(score - injMin.penalty);
 
     return {side: side, score: score, raw: r1(raw), tier: tier, gates: gates, chips: chips,
       passes: passes, decisive: decisive.length, fails: fails, matchup: mu, trigger: trig,
       hit: hr, gap: gap, edge: edge, trendOk: trendOk, l3avg: l3avg, minutesRisk: mr,
+      injMin: injMin,
       eligible: !gates.length && edge > 0 && m.p >= 0.5};
   }
 
@@ -190,6 +209,7 @@
   }
   function risk(p, ev) {
     if (ev.gates.length) return ev.gates[0].charAt(0).toUpperCase() + ev.gates[0].slice(1) + '.';
+    if (ev.injMin) return ev.injMin.text;
     if (ev.fails.length) return 'Weakest point: ' + ev.fails[0].id + ' ' + ev.fails[0].name.toLowerCase() + '. ' + ev.fails[0].note;
     if (ev.matchup.verdict === 'fights') return 'The matchup fights it; if the role or minutes dip, this is the leg that dies.';
     if (SINGLE[p.stat]) return 'Noisy single stat: it dies first if the game blows out and starters sit.';
