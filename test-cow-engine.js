@@ -85,5 +85,29 @@ const soloD = COW.apply({meta: {}, lg: {nba: {props: [solo], games: [], picks: [
 ok('one eligible leg builds a one-leg Cow Play, no crash',
   soloD.lg.nba.cow_play.verdict === 'one-leg' && soloD.lg.nba.cow_play.legs.length === 1);
 
+/* Softened injury-inflated minutes gate (Dec 17, Alejandro): Champagnie
+   unders hit Dec 15/16 at big minutes; Murray under 4.5 reb was excluded
+   despite 13/13 filters. Flag + scaled penalty, never exclusion; smaller
+   when matchup favors the under a lot and the prop is good. */
+function injLeg(allowed) {
+  const q = JSON.parse(JSON.stringify(soloSrc));
+  q.player = 'Injury Minutes Under'; q.stat = 'rebounds'; q.label = 'Rebounds';
+  q.line = 4.5; q.proj = 3.1; q.vals = [3,3,2,4,3,2,3,4,2,3];
+  q.avg = {season: 3.0, l10: 3.0, l5: 3.0, l3: 3.0, median: 3};
+  q.pm = {proj: 34, l10: 34, low: 30, high: 38.8, notes: []}; q.ctx.pm = q.pm;
+  q.ctx.inj_notes = ['Teammates out: A One, B Two, C Three, D Four'];
+  q.allowed = allowed;
+  q.m.under.odds = -125; q.m.under.p = 0.62; q.m.under.edge = 0.059;
+  q.m.over.odds = 105; q.m.over.p = 0.38; q.m.over.edge = -0.05;
+  return q;
+}
+let goodMu = COW.evaluate(injLeg({rank: 7, n: 30, val: 5.33, lg: 5.82}), 'under');
+ok('injury-minutes under is flagged/docked, not excluded (Murray case)',
+  goodMu.eligible && !goodMu.gates.some(g => /injury-inflated/.test(g))
+  && goodMu.injMin && goodMu.injMin.penalty <= 2 && goodMu.score > 59);
+let badMu = COW.evaluate(injLeg({rank: 29, n: 30, val: 7.5, lg: 5.82}), 'under');
+ok('injury-minutes penalty larger when matchup fights the under',
+  badMu.injMin && badMu.injMin.penalty > goodMu.injMin.penalty * 2 && badMu.eligible);
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
