@@ -29,6 +29,13 @@
     var hp = hist[p.pid + '|' + p.stat + '|' + p.opp];
     if (hp) { p.h2h = hp.h2h; p.similar = hp.similar; p.ctx = p.ctx || {}; var coh = (hp.ctx && hp.ctx.cohort) || hp.cohort; if (coh) p.ctx.cohort = coh; }
     if (!p.h2h) p.h2h = {vals: []};
+    /* Median from his actual game values (Muse snapshot omits it -> dash). */
+    p.avg = p.avg || {};
+    if (p.avg.median == null && p.vals && p.vals.length) {
+      var sv = p.vals.slice().sort(function (a, b) { return a - b; });
+      p.avg.median = sv.length % 2 ? sv[(sv.length - 1) / 2]
+        : (sv[sv.length / 2 - 1] + sv[sv.length / 2]) / 2;
+    }
     if (!p.ladder) p.ladder = [];
     p.q = !!p.q;
     p.ctx = p.ctx || {};
