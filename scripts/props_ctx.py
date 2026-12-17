@@ -10,6 +10,9 @@ from props_engine import mean, hit, model_probs
 
 SINGLE_LIKE = {"assists", "rebounds", "ra"}
 POS5 = ("PG", "SG", "SF", "PF", "C")
+# Alejandro corrections Dec 16, 2026: play-by-play shares misread these two
+# and flipped their DvP matchup reads. Actual current role wins.
+POSITION_OVERRIDES = {"james harden": "SG", "john collins": "C"}
 
 
 def game_date_int(start_iso):
@@ -210,8 +213,11 @@ def weighted_proj(vals, starters, exp_starter, out_top2_games, extra=None):
     return float((w * v).sum() / w.sum()), float(w.sum() ** 2 / (w ** 2).sum())
 
 
-def position_blend(master_row, primary):
+def position_blend(master_row, primary, player=None):
     """Minutes-weighted position shares from play-by-play estimates. Returns (primary, shares>=15%, hybrid?)."""
+    if player and str(player).strip().lower() in POSITION_OVERRIDES:
+        pos = POSITION_OVERRIDES[str(player).strip().lower()]
+        return pos, {pos: 1.0}, False
     if master_row is None:
         return primary, {primary: 1.0}, False
     sh = {}
