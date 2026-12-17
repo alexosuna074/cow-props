@@ -39,7 +39,7 @@ function ccLeg(l, i) {
     <div class="cclegtop"><span class="ccrank">${i + 1}</span>
       <div class="cclegmain"><b>${esc(l.player)}</b> <span class="sidebadge ${l.side === 'over' ? 'o' : 'u'}">${l.side.toUpperCase()}</span>
       ${num(l.line)} ${esc(l.label)} <b class="odds">${fmtOdds(l.odds)}</b> <span class="sub">${esc(l.book || '')}</span>
-      <div class="sub">${esc(l.matchup)} · ${fmtTime(l.start)} · score ${l.score} · ${esc(l.tier)}</div></div>
+      <div class="sub">${esc(l.matchup)} · ${fmtTime(l.start)} · score ${l.score} · ${esc(l.tier)}${l.stretch ? ' · <b>stretch leg</b>' : ''}</div></div>
       <div class="ccprob"><b>${Math.round(l.p * 100)}%</b><span>model</span><span class="${l.edge > 0 ? 'hg' : 'hr'}">${l.edge > 0 ? '+' : ''}${l.edge} edge</span></div></div>
     <div class="cowrow"><span class="cowpill ${esc(l.cow.matchup)}">Matchup ${esc(l.cow.matchup)} · #${l.matchup_rank} on card</span>
       <span class="cowpill trig">${esc(l.trigger)}</span></div>
@@ -92,7 +92,16 @@ function cowPlayHtml() {
       if (mls.length) gl += `<p><b>Moneyline value check:</b> ${mls.map(m => esc(m.label) + ' ' + fmtOdds(m.odds) + ' — ' + esc(m.trigger)).join(' · ')}</p>`;
     }
   } catch (e) { /* game lines unverified: say nothing rather than invent */ }
-  return ccCard(play).replace('</section>', gl +
+  /* Singles-first (Dec 16: picks 10-1, parlays 0-for). Headline singles
+     with per-leg quarter-Kelly stake; the parlay packaging sits below. */
+  const dec = o => o > 0 ? 1 + o / 100 : 1 + 100 / Math.abs(o);
+  const singles = `<section class="panel cccard" style="border-color:var(--amber,#d9a441)"><h2>${cowMark(24)}Singles first — where the edge is</h2>
+    <div class="sub">Play these as singles (or the top two as one 2-legger). Parlays below are packaging, not the edge.</div>
+    ${play.legs.map((l, i) => { const d = dec(l.odds), k = d > 1 ? (l.p * d - 1) / (d - 1) : 0;
+      const stake = k > 0 ? Math.max(1, Math.min(50, Math.round(1000 * k / 4))) : 0;
+      return `<div class="leg" data-open="${esc(l.id)}"><span class="ccrank">${i + 1}</span><div class="n"><b>${esc(l.player)}</b> ${esc(l.side)} ${num(l.line)} ${esc(l.label)} <b class="odds">${fmtOdds(l.odds)}</b>${l.stretch ? ' <span class="pill">stretch</span>' : ''}<s>model ${Math.round(l.p * 100)}% · score ${l.score} · ${esc(l.trigger)}</s></div><b>${stake ? '$' + stake : 'Pass'}</b></div>`; }).join('')}
+    <div class="sub">Stake = quarter-Kelly on a $1,000 bankroll, capped $50 per single.</div></section>`;
+  return singles + ccCard(play).replace('</section>', gl +
     `<p><b>Pre-tip recheck:</b> ${esc(play.recheck || 'Injury report, starters, and line vs trigger on every leg.')}</p></section>`);
 }
 function viewCowCards() {
