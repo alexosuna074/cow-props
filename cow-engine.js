@@ -270,18 +270,25 @@
   function cardPool(L) {
     /* Flagged risk = drop: no F1/F2 fails, no questionable, no injury-risk flag. */
     return L.props.filter(function (p) {
+      /* volume shooters only for threes overs: projection 2.6+ made */
+      if (p.stat === 'threes' && p.side === 'over' && (p.proj || 0) < 2.6) return false;
       return p.cow.eligible && !p.q &&
         !p.cow.fails.some(function (f) { return f.id === 'F1' || f.id === 'F2'; });
     }).sort(function (a, b) { return b.cow.score - a.cow.score; });
   }
   function pickLegs(pool, opts) {
-    var legs = [], pp = {}, gp = {};
+    /* Alejandro Dec 16 late: max ONE threes leg per card; points/combos carry.
+       Threes killed cards Mon+Wed (Castle 0, Siakam 1, Clowney 1, Kenrich 0). */
+    var legs = [], pp = {}, gp = {}, threes = 0;
     pool.forEach(function (p) {
       if (legs.length >= opts.max || pp[p.pid] || (opts.used && opts.used[p.id])) return;
+      if (p.stat === 'threes' && threes >= 1) return;
       if (opts.game && String(p.game) !== String(opts.game)) return;
       if (opts.window && tipWindow(p.start) !== opts.window) return;
       if (!opts.perGame && !opts.noCap && (gp[p.game] || 0) >= 2) return;
-      gp[p.game] = (gp[p.game] || 0) + 1; pp[p.pid] = 1; legs.push(p);
+      gp[p.game] = (gp[p.game] || 0) + 1; pp[p.pid] = 1;
+      if (p.stat === 'threes') threes++;
+      legs.push(p);
     });
     return legs;
   }
@@ -332,11 +339,15 @@
         !/steals|blocks/i.test(p.label) &&
         p.m[p.side].odds >= -220;
     }).sort(function (a, b) { return b.cow.score - a.cow.score; });
+    var threes = legs.filter(function (p) { return p.stat === 'threes'; }).length;
     relaxed.forEach(function (p) {
       if (legs.length >= 4 || players[p.pid]) return;
+      if (p.stat === 'threes' && threes >= 1) return;
       if (opts.game && String(p.game) !== String(opts.game)) return;
       if (opts.window && tipWindow(p.start) !== opts.window) return;
-      p.cow.stretch = true; players[p.pid] = 1; legs.push(p);
+      p.cow.stretch = true; players[p.pid] = 1;
+      if (p.stat === 'threes') threes++;
+      legs.push(p);
     });
     return legs;
   }
