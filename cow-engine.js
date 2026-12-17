@@ -13,7 +13,7 @@
   'use strict';
   var BANNED = [/chris olave/i, /kyle kuzma/i];
   var SINGLE = {assists: 1, rebounds: 1, ra: 1};            // noisy single-stat legs
-  var NOISE = {points: 1.00, threes: 0.96, pra: 0.92, pr: 0.92, pa: 0.92, ra: 0.84,
+  var NOISE = {points: 1.00, threes: 0.90, pra: 0.92, pr: 0.92, pa: 0.92, ra: 0.84,
     assists: 0.78, rebounds: 0.78, rushing_yards: 1.00, carries: 0.98, receptions: 0.98,
     receiving_yards: 0.94, rr_yards: 0.94, passing_yards: 0.90, completions: 0.88,
     attempts: 0.86, passing_tds: 0.84, pr_yards: 0.90, passing_interceptions: 0.80};
@@ -115,7 +115,18 @@
     raw = raw * (NOISE[p.stat] != null ? NOISE[p.stat] : 0.90) + mu.pts + steam - juice
       - 2 * chips.filter(function (c) { return c.warn; }).length
       + (trendOk === true ? 2 : trendOk === false ? -3 : 0);
-    if (SINGLE[p.stat] && Math.abs((p.ctx && p.ctx.spread) || 0) >= 8.5) raw -= 5;  // blowout downgrade
+    /* Threes variance penalty (Dec 16 lesson: Castle 0, Siakam 1, Clowney 1,
+       Kenrich 0 killed cards while top picks hit). Elite volume (proj 3.4+
+       made) escapes; ordinary volume pays, low volume pays more. */
+    if (p.stat === 'threes' && side === 'over')
+      raw -= (p.proj || 0) >= 3.4 ? 0 : (p.proj || 0) >= 2.6 ? 4 : 8;
+    /* Blowout gate tightened Dec 16: spread 8.5+ downgrades EVERY market for
+       a favored starter (late minutes die), hardest on reb/ast/RA. */
+    var spreadTeam = (p.ctx && p.ctx.spread) || 0;
+    if (Math.abs(spreadTeam) >= 8.5 && side === 'over') {
+      raw -= SINGLE[p.stat] ? 6 : 3.5;
+      if (spreadTeam <= -8.5 && p.ctx && p.ctx.starter) raw -= 2;  // favored starter sits late
+    }
     if (p.line <= 0.5) raw -= 8;                       // tiny-line markets are filler, never headline legs
     if (gap > 0.60) raw -= 5;                          // gap too good: stale role/news until verified
 
@@ -303,7 +314,10 @@
       l.edge = Math.round(p.cow.edge * 1000) / 10;
       l.score = p.cow.score; l.tier = p.cow.tier;
       l.matchup_rank = ranked.indexOf(p) + 1;
-      l.reason = (p.cow.stretch ? 'Stretch leg (fills the 4-legger on Cow judgment: usage/injuries/matchup/form over strict parameters). ' : '') + p.cow.reason; l.risk = p.cow.risk; l.trail = trail(p);
+      /* Rank-calibration honesty: below the top-8 cliff (Dec 16: top 8 went
+         7/8, 9th+ went 1/6) a leg is labeled stretch even if it cleared. */
+      l.stretch = !!p.cow.stretch || p.cow.score < 95;
+      l.reason = (l.stretch ? 'Stretch leg (below the top-pick cliff; fills the card on Cow judgment: usage/injuries/matchup/form over strict parameters). ' : '') + p.cow.reason; l.risk = p.cow.risk; l.trail = trail(p);
       l.trigger = p.cow.trigger.text;
       l.clv = p.seen ? ('first seen ' + fmt(p.seen.line) + ', now ' + fmt(p.line) +
         ' — line moved ' + (p.side === 'over' ? (p.line < p.seen.line ? 'toward us' : 'against us')
@@ -445,20 +459,26 @@
        ['mid', 'Mid card', 'Best legs from the 8 PM window. No repeats from the early card.'],
        ['late', 'Late card', 'Best legs from the late tips. No repeats from earlier cards.']]
       .forEach(function (w) {
-        var legs = [], gp = {}, pp = {};
+        var legs = [], gp = {}, pp = {}, th = 0;
         pool.forEach(function (p) {
           if (legs.length >= 4 || used[p.id] || pp[p.pid] || tipWindow(p.start) !== w[0]) return;
+          if (p.stat === 'threes' && th >= 1) return;
           if ((gp[p.game] || 0) >= 2) return;
-          gp[p.game] = (gp[p.game] || 0) + 1; pp[p.pid] = 1; legs.push(p);
+          gp[p.game] = (gp[p.game] || 0) + 1; pp[p.pid] = 1;
+          if (p.stat === 'threes') th++;
+          legs.push(p);
         });
         legs.forEach(function (p) { used[p.id] = 1; });
         var card = buildCard(w[1] + ' (' + legs.length + ' legs)', w[2], legs);
         if (card) cards.push(card);
       });
-      var best = [], bp = {}, bg = {};
+      var best = [], bp = {}, bg = {}, bth = 0;
       pool.forEach(function (p) {
         if (best.length >= 4 || bp[p.pid] || (bg[p.game] || 0) >= 2) return;
-        bp[p.pid] = 1; bg[p.game] = (bg[p.game] || 0) + 1; best.push(p);
+        if (p.stat === 'threes' && bth >= 1) return;
+        bp[p.pid] = 1; bg[p.game] = (bg[p.game] || 0) + 1;
+        if (p.stat === 'threes') bth++;
+        best.push(p);
       });
       var bestCard = buildCard('Best of the night (4 legs)', 'The four strongest legs on the board, whatever window they tip in.', best);
       L.parlays = cards.concat(bestCard ? [bestCard] : []);
