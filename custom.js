@@ -181,6 +181,10 @@ function favSections(picks) {
   const gaps = L().props.filter(x => x.line).map(x => (x.proj - x.line) / x.line), bias = gaps.length ? gaps.reduce((u, v) => u + v, 0) / gaps.length : 0;
   const lean = Math.abs(bias) >= 0.03 ? `<div class="sub">Note: projections average ${(Math.abs(bias) * 100).toFixed(1)}% ${bias < 0 ? 'below' : 'above'} posted lines today, which tilts picks toward ${bias < 0 ? 'unders' : 'overs'}; the Record tab will show whether that is right.</div>` : '';
   const nb = () => tpPick.mbOut ? `<div class="sub">${tpPick.mbOut} legs are left out because ${esc(MB.name)} does not offer them or you have not typed its number.</div>` : TP.book && tpPick.notOffered ? `<div class="sub">${tpPick.notOffered} legs are not offered at ${esc(TP.book)} and are hidden (never shown at another book's number).</div>` : '';
+  /* Default view = the engine's Cow picks, all of them, in rank order.
+     Recomputing via tpPick caps (2/game, 2/market) hid real picks
+     (Dec 17: Oubre over 1.5 threes capped out, overs buried). */
+  if (tpIsDefault()) return `${lean}<h2 style="margin-top:18px">Cow picks — all ${picks.length}, ranked</h2>${body(picks)}`;
   if (TP.side !== 'any') return lean + nb() + body(picks);
   const o = tpPick('over').picks, no1 = tpPick.notOffered, u = tpPick('under').picks; tpPick.notOffered += no1;
   return `${lean}${nb()}<h2 style="margin-top:18px;color:var(--green)">▲ Best overs</h2>${body(o)}<h2 style="margin-top:26px;color:var(--red)">▼ Best unders</h2>${body(u)}`;
