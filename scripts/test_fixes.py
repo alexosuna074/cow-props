@@ -315,5 +315,18 @@ check("merge: divergent larger log cannot downgrade picks 4-2 / model 100/178 / 
 check("merge: genuinely richer fresh record needs no merge (normal overwrite)",
       not PLG._record_needs_merge(_ship, dict(_fresh, total_logged=2000)))
 
+# Dec 16 late: starter override (Alejandro: "Cameron Johnson is not bench")
+import props_ctx as PCX
+check("Cameron Johnson override: starter even at 0% last-5 share",
+      PCX.starter_role("Cameron Johnson", 0.0) == (True, 1.0, True))
+check("Cameron Johnson override: case/space-insensitive",
+      PCX.starter_role(" cameron johnson ", 0.2)[0] is True)
+check("non-override player: share derivation unchanged",
+      PCX.starter_role("Some Bench Guy", 0.2) == (False, 0.2, False)
+      and PCX.starter_role("Some Starter", 0.8) == (True, 0.8, False))
+check("position overrides intact (Harden SG, Collins C)",
+      PCX.POSITION_OVERRIDES.get("james harden") == "SG"
+      and PCX.POSITION_OVERRIDES.get("john collins") == "C")
+
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
