@@ -66,10 +66,20 @@ ok('trigger reads play/drop like Cow writes it', /Play 39\.5 or lower, drop 40\+
 /* Regression Dec 15: a league with exactly one eligible leg crashed
    buildCowPlay (buildCard returns null under 2 legs), failing every
    GitHub refresh at the verify step so fresh data never committed. */
-let soloSrc = D.lg.nba.props.find(x => x.id === D.lg.nba.picks[0]);
-if (!soloSrc) { soloSrc = leg({stat:'points',label:'Points',line:20.5,proj:26,vals:[24,25,23,26,24,25,27,24,25,26],avg:{season:25,l10:24.9,l5:25.4,l3:25.7,median:25}});
-  soloSrc.m.over.odds=-110; soloSrc.m.over.p=0.62; soloSrc.m.over.edge=0.05;
-  soloSrc.pm={proj:32,l10:32,notes:[]}; soloSrc.ctx.pm=soloSrc.pm; soloSrc.ctx.starter_share=1; soloSrc.ctx.spread=0; soloSrc.q=false; }
+/* Always synthetic and fully eligible: cloning props[0] on a thin slate
+   (Dec 17: 65 NBA props, 0 picks) inherited that player's q/F1/F2/status
+   gates, so the "one eligible leg" was not eligible and run 97 failed
+   verify. Every gate input is set explicitly here. */
+let soloSrc = leg({player:'Solo Starter',stat:'points',label:'Points',line:20.5,proj:26,vals:[24,25,23,26,24,25,27,24,25,26],avg:{season:25,l10:24.9,l5:25.4,l3:25.7,median:25}});
+soloSrc.q=false; soloSrc.status=null; soloSrc.steam=null; soloSrc.seen=null;
+soloSrc.pm={proj:32,l10:32,low:29,high:35,notes:[]};
+soloSrc.ctx = Object.assign({}, soloSrc.ctx, {pm:soloSrc.pm, starter:true, starter_share:1,
+  spread:0, inj_notes:[], min_flag:false, min_flag_down:false, key_ret:[], debut:[], top2:[]});
+['over','under'].forEach(s => { const m = soloSrc.m[s]; if (!m) return;
+  m.F = (m.F||[]).map(f => ({...f, pass:true, warn:false}));
+  m.H = (m.H||[]).map(f => ({...f, pass:true, warn:false})); });
+soloSrc.m.over.odds=-110; soloSrc.m.over.p=0.62; soloSrc.m.over.edge=0.05;
+soloSrc.m.under.odds=-110; soloSrc.m.under.p=0.38; soloSrc.m.under.edge=-0.05;
 const solo = JSON.parse(JSON.stringify(soloSrc));
 const soloD = COW.apply({meta: {}, lg: {nba: {props: [solo], games: [], picks: [], parlays: []}}});
 ok('one eligible leg builds a one-leg Cow Play, no crash',
