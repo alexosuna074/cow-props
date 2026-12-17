@@ -592,6 +592,8 @@ def _record_needs_merge(shipped, fresh):
         return True
     se, fe = shipped.get("cow_era") or {}, fresh.get("cow_era") or {}
     for k in ("picks", "card_picks", "full_pass", "model"):
+        if k == "picks" and se.get("picks_def") != fe.get("picks_def"):
+            continue  # definition changed (rank<=8): smaller n is correct
         s, f = se.get(k) or {}, fe.get(k) or {}
         if s.get("n", 0) > f.get("n", 0) or s.get("w", 0) > f.get("w", 0):
             return True
@@ -632,6 +634,16 @@ def merge_record(shipped, fresh):
     era["since"] = fe.get("since") or se.get("since") or "2026-12-15"
     for k in ("picks", "card_picks", "full_pass", "model"):
         era[k] = _richer_agg(fe.get(k), se.get(k))
+    if se.get("picks_def") != fe.get("picks_def"):
+        # Headline definition changed: fresh rank<=8 picks/by_rank win
+        # outright; shipped 32-22 all-presented must not merge back in.
+        era["picks"] = fe.get("picks")
+        era["by_rank"] = fe.get("by_rank") or se.get("by_rank")
+        era["presented_all"] = fe.get("presented_all") or se.get("presented_all")
+    else:
+        era["by_rank"] = fe.get("by_rank") or se.get("by_rank")
+        era["presented_all"] = _richer_agg(fe.get("presented_all"), se.get("presented_all"))
+    era["picks_def"] = fe.get("picks_def") or se.get("picks_def")
     era["graded"] = max(fe.get("graded", 0), se.get("graded", 0))
     graded_ids = set((fresh.get("actuals") or {}).keys())
     pend = {r.get("id"): r for r in shipped.get("pending") or []}
@@ -699,7 +711,14 @@ def summarize():
             _sub = _ep[(_ep["rank"] >= _lo) & (_ep["rank"] <= _hi)]
             if len(_sub):
                 _bands[_nm] = _agg(_sub)
-        cow_era = {"since": "2026-12-15", "picks": _agg(era_gr[era_gr.is_pick == 1]), "by_rank": _bands,
+        # Alejandro Dec 16 11:50 PM: headline record = Cow picks recommended
+        # (top picks, rank <=8 that day), NOT every presented leg incl.
+        # Rank 16+ stretch/per-game fillers (that read 32-22, wrong).
+        # All presented legs stay visible as presented_all, separate.
+        cow_era = {"since": "2026-12-15", "picks_def": "cow_picks_rank_le_8",
+                   "picks": _agg(_ep[_ep["rank"] <= 8]),
+                   "presented_all": _agg(era_gr[era_gr.is_pick == 1]),
+                   "by_rank": _bands,
                    "card_picks": dict(_agg(_card_rows), note="Dec 15, 2026 Cow's Cards legs, added to the record Dec 16 at Alejandro's order; counted in top picks",
                                       legs=[{"player": leg["player"], "side": leg["side"], "line": leg["line"], "actual": leg["actual"],
                                              "stat": leg.get("label"), "odds_unknown": bool(leg.get("odds_unknown")),
@@ -725,7 +744,7 @@ def summarize():
             # still surface (merge_record).
             merged = merge_record(_shipped, data)
             if merged is None:
-                if data["total_logged"] < _existing_total():
+                if data["total_logged"] < _existing_total() and ((_shipped.get("cow_era") or {}).get("picks_def") == data["cow_era"].get("picks_def")):
                     print(f"record.js kept: log has {data['total_logged']} rows, shipped record has {_existing_total()}; no newer Cow-era picks in cache log")
                     return
             else:
