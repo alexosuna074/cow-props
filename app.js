@@ -126,7 +126,12 @@ const MK_ORDER = ['points', 'threes', 'pra', 'pr', 'pa', 'ra', 'rebounds', 'assi
 const STATS = () => [...new Set(L().props.map(p => p.stat))].sort((x, y) => (MK_ORDER.indexOf(x) + 1 || 99) - (MK_ORDER.indexOf(y) + 1 || 99)).map(s => [s, (L().props.find(p => p.stat === s) || {}).label]);
 function filtered() {
   const q = S.q.trim().toLowerCase();
+  // Full board derives from the upcoming slate only: a started game left
+  // in the snapshot (board rolled to tomorrow) must not leak its props
+  // into browse rows (Dec 17, 2026: DAL @ PHI rows broke verify runs).
+  const upIds = new Set(upcomingGames(L()).map(g => String(g.id)));
   let r = L().props.filter(p => {
+    if (upIds.size && !upIds.has(String(p.game))) return false;
     const m = recM(p), h = ratio(p.hit[p.side].l10);
     if (S.game !== 'all' && String(p.game) !== S.game) return false;
     if (S.mk !== 'all' && p.stat !== S.mk) return false;
