@@ -622,7 +622,8 @@ def merge_record(shipped, fresh):
         return None  # no Cow-era rows in this log: cold cache, keep shipped
     s_pend_ids = {r.get("id") for r in shipped.get("pending") or []}
     f_pend = fresh.get("pending") or []
-    newer = (any(r.get("id") not in s_pend_ids for r in f_pend)
+    newer = (se.get("picks_def") != fe.get("picks_def")
+             or any(r.get("id") not in s_pend_ids for r in f_pend)
              or fe.get("graded", 0) > se.get("graded", 0)
              or (fe.get("picks") or {}).get("n", 0) > (se.get("picks") or {}).get("n", 0)
              or (fe.get("model") or {}).get("n", 0) > (se.get("model") or {}).get("n", 0)
