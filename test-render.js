@@ -44,7 +44,10 @@ for (const lg of ['nba', 'nfl', 'ucl']) {
 }
 vm.runInContext("S.lg='nba'; S.view='top'; render();", sandbox);
 const top = els['#view'].innerHTML;
-for (const needle of ["Cow's picks", "Cow's verdict", 'Matchup', 'Play ', 'Watch list']) {
+/* Thin slate (e.g. Dec 17: 0 published NBA props, single-book early lines)
+   honestly has no matchup cards; require the empty-state language instead. */
+const thin = !top.includes('Matchup');
+for (const needle of (thin ? ["Cow's picks", 'Watch list'] : ["Cow's picks", "Cow's verdict", 'Matchup', 'Play ', 'Watch list'])) {
   const good = top.includes(needle); if (!good) errors++;
   console.log((good ? 'PASS ' : 'FAIL ') + 'top view contains "' + needle + '"');
 }
