@@ -48,6 +48,8 @@ def nba_filters(r, side):
     ret = [n for n, *_ in c.get("key_ret", [])] + [n for n, *_ in c.get("debut", [])]
     ok = starter or (proj_min or 0) >= 28
     note = f"{'Starter' if starter else 'Bench/rotation'} (started {c.get('starter_share', 0) * 100:.0f}% of last 5); projected {proj_min} min (L10 {pm.get('l10')})"
+    if c.get("starter_override"):
+        note += f" — starter override (Alejandro correction Dec 16: not bench; historical last-5 share {c.get('starter_share_hist', 0) * 100:.0f}%)"
     if not starter and ret:
         ok = False
         note += f" — rotation player with {', '.join(ret)} returning/debuting: minutes at risk (automatic fail)"
