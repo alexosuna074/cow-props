@@ -325,7 +325,7 @@ def build_league(lg):
         starters = df.starter.astype(bool).tolist() if lg == "nba" else None
         mrow = master.loc[norm(b.player)] if (lg == "nba" and norm(b.player) in master.index) else None
         pos_listed = df.pos.iloc[-1]
-        pos, shares, hybrid = position_blend(mrow, pos_listed) if lg == "nba" else (pos_listed, {pos_listed: 1.0}, False)
+        pos, shares, hybrid = position_blend(mrow, pos_listed, b.player) if lg == "nba" else (pos_listed, {pos_listed: 1.0}, False)
         al_blend = blended_dvp(allowed, opp, stat, shares)       # used ONLY for the projection multiplier below, never displayed
         al = allowed.get((opp, pos, stat))                         # the single DvP table: the card text, the position table and F3 all read this entry
         opp_mult = (al_blend["allowed"] / al_blend["lg"]) if al_blend and al_blend["lg"] else ((al["allowed"] / al["lg"]) if al and al["lg"] else 1.0)
