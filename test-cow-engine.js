@@ -35,7 +35,7 @@ for (const lg of Object.keys(D.lg)) {
 
 /* Synthetic legs for rules the sample slate may not contain. */
 function leg(over) {
-  const base = JSON.parse(JSON.stringify(D.lg.nba.props[0]));
+  const src = D.lg.nba.props[0] || D.lg.nfl.props[0]; const base = JSON.parse(JSON.stringify(src)); base.lg='nba';
   return Object.assign(base, over || {});
 }
 let p = leg({player: 'Kyle Kuzma'}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
@@ -66,8 +66,11 @@ ok('trigger reads play/drop like Cow writes it', /Play 39\.5 or lower, drop 40\+
 /* Regression Dec 15: a league with exactly one eligible leg crashed
    buildCowPlay (buildCard returns null under 2 legs), failing every
    GitHub refresh at the verify step so fresh data never committed. */
-const soloId = D.lg.nba.picks[0];
-const solo = JSON.parse(JSON.stringify(D.lg.nba.props.find(x => x.id === soloId)));
+let soloSrc = D.lg.nba.props.find(x => x.id === D.lg.nba.picks[0]);
+if (!soloSrc) { soloSrc = leg({stat:'points',label:'Points',line:20.5,proj:26,vals:[24,25,23,26,24,25,27,24,25,26],avg:{season:25,l10:24.9,l5:25.4,l3:25.7,median:25}});
+  soloSrc.m.over.odds=-110; soloSrc.m.over.p=0.62; soloSrc.m.over.edge=0.05;
+  soloSrc.pm={proj:32,l10:32,notes:[]}; soloSrc.ctx.pm=soloSrc.pm; soloSrc.ctx.starter_share=1; soloSrc.ctx.spread=0; soloSrc.q=false; }
+const solo = JSON.parse(JSON.stringify(soloSrc));
 const soloD = COW.apply({meta: {}, lg: {nba: {props: [solo], games: [], picks: [], parlays: []}}});
 ok('one eligible leg builds a one-leg Cow Play, no crash',
   soloD.lg.nba.cow_play.verdict === 'one-leg' && soloD.lg.nba.cow_play.legs.length === 1);
