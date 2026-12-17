@@ -103,13 +103,27 @@ const cx_ = x => OX + x * SC, cy_ = y => OY + (y + 4.25) * SC;
 function zoneCol(r) { return !r ? '#8a8a9a' : r >= 21 ? '#2ee66b' : r <= 10 ? '#ff3d5e' : '#93A3BE'; }
 const ZNAME = {rim: 'Rim', paint: 'Paint', mid_l: 'Mid L', mid_r: 'Mid R', corner_l: 'Corner 3 L', corner_r: 'Corner 3 R', top3: 'Above-break 3'};
 function hexPath(x, y, r) { let d = ''; for (let k = 0; k < 6; k++) { const a = Math.PI / 3 * k + Math.PI / 6; d += (k ? 'L' : 'M') + (x + r * Math.cos(a)).toFixed(1) + ',' + (y + r * Math.sin(a)).toFixed(1); } return d + 'Z'; }
-const ZTAG = {rim: [25, 4.6], paint: [25, 13.2], mid_l: [9.5, 11.5], mid_r: [40.5, 11.5], corner_l: [5, 3], corner_r: [45, 3], top3: [25, 28]};
+const ZTAG = {rim: [25, 4.8], paint: [25, 11], mid_l: [10, 8], mid_r: [40, 8], corner_l: [4.5, 1.5], corner_r: [45.5, 1.5], top3: [25, 27.5]};
 
 function shotMap(dotsP, zones, opp, label) {
-  const W = OX * 2 + 50 * SC, H = OY * 2 + 40 * SC;
+  /* Proper half-court (basket at top): 50ft wide, baseline to half-court
+     47ft, rim 5.25ft from baseline (y=1 here), key 16x19, FT circle r=6
+     at y=14.75, corner 3s at x=3/47, arc 23.75ft from rim. Boundary +
+     half-court line drawn so it reads as a court, tags inside zones. */
+  const W = OX * 2 + 50 * SC, H = OY * 2 + 44 * SC;
   const rk = z => (zones && zones[z] && zones[z].rank) || null;
   let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:440px;display:block;margin:8px auto" role="img"><rect width="${W}" height="${H}" rx="18" fill="#05080F"/>`;
-  svg += `<g fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"><rect x="${cx_(17)}" y="${cy_(-4.25)}" width="${16 * SC}" height="${19 * SC}"/><circle cx="${cx_(25)}" cy="${cy_(14.75)}" r="${6 * SC}"/><path d="M${cx_(3)},${cy_(-4.25)} V${cy_(9.5)} A${23.75 * SC},${23.75 * SC} 0 0 0 ${cx_(47)},${cy_(9.5)} V${cy_(-4.25)}"/><path d="M${cx_(21)},${cy_(1)} A${4 * SC},${4 * SC} 0 0 0 ${cx_(29)},${cy_(1)}"/><line x1="${cx_(22)}" x2="${cx_(28)}" y1="${cy_(-0.5)}" y2="${cy_(-0.5)}"/><circle cx="${cx_(25)}" cy="${cy_(1)}" r="${0.75 * SC}"/></g>`;
+  svg += `<g fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6">`
+    + `<rect x="${cx_(0)}" y="${cy_(-4.25)}" width="${50 * SC}" height="${44 * SC}"/>`
+    + `<line x1="${cx_(0)}" x2="${cx_(50)}" y1="${cy_(39.75)}" y2="${cy_(39.75)}"/>`
+    + `<path d="M${cx_(19)},${cy_(39.75)} A${6 * SC},${6 * SC} 0 0 0 ${cx_(31)},${cy_(39.75)}"/>`
+    + `<rect x="${cx_(17)}" y="${cy_(-4.25)}" width="${16 * SC}" height="${19 * SC}" fill="#ffffff08"/>`
+    + `<path d="M${cx_(19)},${cy_(14.75)} A${6 * SC},${6 * SC} 0 0 1 ${cx_(31)},${cy_(14.75)}"/>`
+    + `<path d="M${cx_(19)},${cy_(14.75)} A${6 * SC},${6 * SC} 0 0 0 ${cx_(31)},${cy_(14.75)}" stroke-dasharray="5 5" stroke-opacity=".35"/>`
+    + `<path d="M${cx_(3)},${cy_(-4.25)} V${cy_(9.5)} A${23.75 * SC},${23.75 * SC} 0 0 0 ${cx_(47)},${cy_(9.5)} V${cy_(-4.25)}"/>`
+    + `<path d="M${cx_(21)},${cy_(1)} A${4 * SC},${4 * SC} 0 0 0 ${cx_(29)},${cy_(1)}"/>`
+    + `<line x1="${cx_(22)}" x2="${cx_(28)}" y1="${cy_(-0.5)}" y2="${cy_(-0.5)}" stroke-width="2.4"/>`
+    + `<circle cx="${cx_(25)}" cy="${cy_(1)}" r="${0.75 * SC}" stroke="#F0B24A" stroke-opacity=".9"/></g>`;
   if (dotsP && dotsP.cells && dotsP.cells.length) {
     const ns = dotsP.cells.map(c => c[2]).sort((a, b) => a - b), ref = Math.max(2, ns[Math.floor(ns.length * 0.95)]);
     for (const [x, y, n, m, z] of dotsP.cells) {
