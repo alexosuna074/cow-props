@@ -689,7 +689,17 @@ def summarize():
         era_gr = era[era.result.isin(["win", "loss"])]
         _card_ids = [leg["id"] for leg in CARD_PICK_BACKFILL]
         _card_rows = era_gr[era_gr.id.isin(_card_ids)]
-        cow_era = {"since": "2026-12-15", "picks": _agg(era_gr[era_gr.is_pick == 1]),
+        # Rank calibration (Dec 16 lesson: top-8 picks 7/8, 9th+ 1/6):
+        # hit rate by score-rank band among that day's presented picks.
+        _ep = era_gr[era_gr.is_pick == 1].copy()
+        _ep["day"] = pd.to_datetime(_ep.start, utc=True, errors="coerce").dt.date.astype(str)
+        _ep["rank"] = _ep.groupby("day").score.rank(ascending=False, method="first")
+        _bands = {}
+        for _lo, _hi, _nm in [(1, 3, "Rank 1-3"), (4, 8, "Rank 4-8"), (9, 15, "Rank 9-15 (stretch)"), (16, 999, "Rank 16+ (stretch)")]:
+            _sub = _ep[(_ep["rank"] >= _lo) & (_ep["rank"] <= _hi)]
+            if len(_sub):
+                _bands[_nm] = _agg(_sub)
+        cow_era = {"since": "2026-12-15", "picks": _agg(era_gr[era_gr.is_pick == 1]), "by_rank": _bands,
                    "card_picks": dict(_agg(_card_rows), note="Dec 15, 2026 Cow's Cards legs, added to the record Dec 16 at Alejandro's order; counted in top picks",
                                       legs=[{"player": leg["player"], "side": leg["side"], "line": leg["line"], "actual": leg["actual"],
                                              "stat": leg.get("label"), "odds_unknown": bool(leg.get("odds_unknown")),
