@@ -34,6 +34,19 @@
     p.ctx = p.ctx || {};
     if (!p.ctx.pm && p.pm) p.ctx.pm = p.pm;
     if (p.ctx.starter_share == null && p.starting != null) p.ctx.starter_share = p.starting ? 1 : 0;
+    /* Starter overrides (Alejandro Dec 16, 2026: "Cameron Johnson is not
+       bench"). Mirrors STARTER_OVERRIDES in scripts/props_ctx.py so a
+       stale Muse snapshot cannot keep showing him as bench/rotation;
+       the pipeline board build applies the same override at the source. */
+    var STARTER_OVERRIDES = {'cameron johnson': true};
+    var _sk = String(p.player || '').trim().toLowerCase();
+    if (_sk in STARTER_OVERRIDES) {
+      p.ctx.starter_share_hist = p.ctx.starter_share;
+      p.ctx.starter = STARTER_OVERRIDES[_sk];
+      p.ctx.starter_share = p.ctx.starter ? 1 : 0;
+      p.ctx.starter_override = true;
+      p.starting = p.ctx.starter;
+    }
     ['over', 'under'].forEach(function (side) {
       var m = p.m && p.m[side]; if (!m) return;
       var chips = (m.F || []).concat(m.H || []);
