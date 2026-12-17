@@ -13,6 +13,24 @@ POS5 = ("PG", "SG", "SF", "PF", "C")
 # Alejandro corrections Dec 16, 2026: play-by-play shares misread these two
 # and flipped their DvP matchup reads. Actual current role wins.
 POSITION_OVERRIDES = {"james harden": "SG", "john collins": "C"}
+# Alejandro correction Dec 16, 2026 11:38 PM ET: "Cameron Johnson is not
+# bench" — the board had him as bench/rotation. He is a starter; the
+# override wins over the last-5 starter-share derivation so projected
+# minutes, role weighting, F1 and the starters panel all recompute him
+# as a starter on the next board build.
+STARTER_OVERRIDES = {"cameron johnson": True}
+
+
+def starter_role(player, starter_share):
+    """Effective starter flag + share. Returns (starter, effective_share,
+    overridden). The historical share is kept by the caller for display;
+    the effective share is what minutes-risk/F1 consumers read, so an
+    overridden starter is never gated as bench minutes risk."""
+    key = str(player or "").strip().lower()
+    if key in STARTER_OVERRIDES:
+        st = bool(STARTER_OVERRIDES[key])
+        return st, (1.0 if st else 0.0), True
+    return starter_share >= 0.6, starter_share, False
 
 
 def game_date_int(start_iso):
