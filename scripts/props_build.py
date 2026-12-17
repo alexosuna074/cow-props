@@ -16,7 +16,7 @@ import props_data as D
 from collections import Counter
 
 from props_ctx import (blended_dvp, game_date_int, h2h_history, key_returning, load_history, margin, similar_teams_history, position_blend, proj_minutes, rest_flags, similar_history, team_dates,
-                       team_last_gids, top2_usage, trigger, weighted_proj, team_pace_asof, role_similarity)
+                       team_last_gids, top2_usage, trigger, weighted_proj, team_pace_asof, role_similarity, starter_role)
 from props_engine import dec, ev10, hit, imp, mean, model_probs3, model_probs_minutes, norm, project
 from props_filters import generic_filters, nba_filters
 
@@ -345,8 +345,8 @@ def build_league(lg):
             b2b, in4 = rest_flags(team, gdate, sched)
             top2 = top2_usage(team, pid, tctx, master, inj_team, rows_by_pid, last5)
             kr, debut = key_returning(team, pid, tctx, inj_team, rows_by_pid, last5)
-            starter_share = float(np.mean(starters[-5:]))
-            starter = starter_share >= 0.6
+            starter_share_hist = float(np.mean(starters[-5:]))
+            starter, starter_share, starter_override = starter_role(b.player, starter_share_hist)
             out_key = []
             for e in inj_team:
                 if e["out"]:
@@ -367,7 +367,7 @@ def build_league(lg):
             proj = base * (1 + (opp_mult - 1) * 0.5) * (1 + (pace_mult - 1) * 0.5) * pmin["ratio"]
             me_inj = next((e for e in inj_team if e["nname"] == norm(b.player)), None)
             tr = (mean(df.minutes.tail(5)) / mean(df.minutes)) if mean(df.minutes) else None
-            x = {"pace_proj": (round(float(gp_), 2) if gp_ is not None else None), "pace_mult": round(float(pace_mult), 4), "starter": starter, "starter_share": starter_share, "pm": pmin, "min_flag": abs(pmin["proj"] - pmin["l10"]) >= 4,
+            x = {"pace_proj": (round(float(gp_), 2) if gp_ is not None else None), "pace_mult": round(float(pace_mult), 4), "starter": starter, "starter_share": starter_share, "starter_share_hist": starter_share_hist, "starter_override": starter_override, "pm": pmin, "min_flag": abs(pmin["proj"] - pmin["l10"]) >= 4,
                  "min_flag_down": pmin["proj"] <= pmin["l10"] - 4, "top2": top2, "key_ret": kr, "debut": debut, "b2b": b2b, "in4": in4,
                  "self_status": (me_inj["status"] if me_inj else None), "sample_neff": round(neff, 1), "sample_invalid": neff < 6,
                  "sample_note": f"role-weighted sample is thin (effective {neff:.1f} games)", "min_trend": tr,
