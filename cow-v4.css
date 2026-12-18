@@ -256,3 +256,111 @@ div.v4av{display:grid;place-items:center;color:var(--v4neon);font-size:12px;font
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 .ov{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+
+/* ==== v4d visual parity (Dec 18 ~2:46 AM ET): draft first screen ====
+   Slim header, league pills, compact search, record strip, picks slide,
+   market tabs, compact prop rows. Old 8-tab nav stays hidden (#nav
+   above); secondary links collapse to one small scroll row and are
+   hidden on Picks (they reappear as a small row under the rows). */
+.top-in{max-width:1100px;padding:6px 12px 6px!important}
+.top-row{gap:8px}
+.brand{font-size:16px;gap:7px}
+.brand i{width:27px!important;height:27px!important;border-radius:8px}
+.brand i svg{width:21px;height:21px}
+.top-in .slipbtn{min-height:36px!important;padding:6px 14px!important;font-size:13.5px}
+.top-row2{margin-top:6px}
+.seg{border-radius:99px;padding:2px}
+.seg button{min-height:32px!important;padding:5px 12px!important;border-radius:99px;font-size:12.5px;font-weight:800}
+.search input{min-height:36px!important;padding:7px 12px 7px 34px!important;border-radius:99px!important;font-size:13.5px}
+.search svg{top:10px;left:11px}
+.sugg{top:40px}
+.fresh{margin-top:5px;font-size:10.5px;line-height:1.35;color:var(--dim)}
+.v4more{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:6px;padding-bottom:2px}
+.v4more::-webkit-scrollbar{display:none}
+.v4more button{flex:none;padding:4px 10px;font-size:11px;min-height:28px}
+body.v4-picks .v4more{display:none!important}
+main{padding-top:10px!important}
+h1{font-size:21px;margin-bottom:2px}
+h2{font-size:16px}
+.panel{padding:12px!important;border-radius:16px}
+.chip,.subnav button{min-height:36px;padding:7px 12px;font-size:13px}
+.subnav{gap:6px;margin-bottom:8px}
+/* compact everywhere feasible: smaller hero cards, denser tables/legs */
+.cards{gap:10px!important;margin-top:10px;grid-template-columns:repeat(auto-fill,minmax(258px,1fr))}
+.card{border-radius:18px;padding-bottom:12px}
+.card .hero{height:112px!important}
+.hero img{height:94px!important}
+.big{font-size:34px!important}
+.tbl td,.tbl th{padding:6px 8px;font-size:13px}
+.leg{padding:8px 10px!important}
+.ccleg{padding:10px 12px!important}
+.warn{padding:9px 12px;font-size:13px;border-radius:12px}
+/* Picks front */
+.v4front-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.v4front-head h1{margin:0}
+.v4front-sub{color:var(--muted);font-size:12.5px}
+.v4record{margin:8px 0 2px;padding:8px 12px;border-radius:13px}
+.v4record b{font-size:15px}
+.v4record .v4rec-sub{font-size:11.5px}
+.v4slide-wrap{margin:8px 0 2px}
+.v4slide-head{margin-bottom:4px}
+.v4slide-head h2{font-size:15px}
+.v4slide-head .sub{font-size:12px}
+.v4arrows button{width:32px;height:32px;font-size:16px}
+.v4slide{gap:10px;padding:2px 2px 8px}
+.v4pick{flex-basis:min(300px,85vw);border-radius:18px;padding:12px}
+.v4pick-pic{width:58px;height:58px}
+.v4slide-img,.v4slide-ini{width:58px;height:58px}
+.v4slide-ini{font-size:19px}
+.v4pick-name{font-size:16.5px}
+.v4pick-line{font-size:15px}
+.v4pick-meta{font-size:11.5px;margin-top:5px;line-height:1.4}
+.v4pick .v4chips{margin:6px 0 0}
+.v4pick-foot{margin-top:8px}
+.v4pick-model{font-size:19px}
+.v4add{min-height:38px;padding:8px 13px;font-size:13px}
+/* market tabs (Picks) reuse the cheat-sheet tab look */
+.v4ptabs{display:flex;gap:7px;margin:8px 0 8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.v4ptabs::-webkit-scrollbar{display:none}
+.v4ptabs .v4cs-tab{min-height:38px;padding:7px 13px;font-size:13px}
+/* compact prop rows */
+.v4rows{display:flex;flex-direction:column;gap:7px}
+.v4row{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:15px;cursor:pointer;
+  background:linear-gradient(180deg,#060d1d,#000);border:1px solid #0f3d73;box-shadow:0 0 14px #00cfff18}
+.v4row:hover,.v4row:focus{border-color:#00cfff88;box-shadow:0 0 18px #00cfff33}
+.v4row-rank{flex:none;width:22px;text-align:center;font-family:var(--mono);font-weight:900;color:var(--v4yellow);font-size:15px;line-height:1.1}
+.v4row-rank span{display:block;font-size:10px;color:var(--dim);font-weight:700}
+.v4row .v4av{width:42px;height:42px}
+.v4row-main{flex:1;min-width:0}
+.v4row-name{font-weight:800;font-size:15px;line-height:1.2;overflow-wrap:anywhere}
+.v4row-team{color:var(--muted);font-weight:600;font-size:12px;margin-left:7px;white-space:nowrap}
+.v4row-line{font-size:14px;font-weight:800;color:var(--green);line-height:1.3}
+.v4row-line.under{color:#ff7a70}
+.v4row-line b{color:#fff}
+.v4row-book{color:var(--dim);font-weight:600;font-size:11.5px;margin-left:6px}
+.v4row-dots{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:3px}
+.v4row-dots .v4chips{margin:0;display:inline-flex}
+.v4row-hit{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.v4row-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;text-align:right}
+.v4row-side .v4cs-pill{min-width:36px;padding:3px 8px;font-size:14px;border-radius:8px}
+.v4row-gsub{font-family:var(--mono);font-size:10.5px;color:var(--dim)}
+.v4row-model{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.v4row-add{padding:5px 11px;border-radius:99px;background:var(--v4yellow);color:#000;font-weight:800;font-size:12px;min-height:30px;box-shadow:0 0 10px #ffd60a44}
+.v4row-why{flex-basis:100%;color:var(--muted);font-size:12px}
+.v4row{flex-wrap:wrap}
+.v4fold{margin-top:12px;border:1px solid #0f3d73;border-radius:14px;padding:10px 12px;background:#04070f}
+.v4fold summary{cursor:pointer;font-weight:800;font-size:13.5px;color:var(--muted)}
+.v4fold .v4rows{margin-top:10px}
+.v4fold .panel{margin-top:10px!important}
+.v4more2{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.v4more2 button{padding:5px 11px;border-radius:99px;border:1px solid #0f3d73;background:#04070f;color:var(--muted);font-size:11.5px;font-weight:700;min-height:30px}
+.v4front-foot{margin-top:10px;font-size:12px;line-height:1.5}
+@media(max-width:600px){
+  .v4row{gap:8px;padding:8px 9px}
+  .v4row .v4av{width:38px;height:38px}
+  .v4row-name{font-size:14px}
+  .v4row-team{display:block;margin-left:0}
+  .v4row-line{font-size:13px}
+  .v4row-model{font-size:10.5px}
+  .cards{grid-template-columns:1fr!important}
+}
