@@ -75,6 +75,7 @@ every 5-minute poll refresh — and re-judges every prop on both sides:
 ```bash
 node test-cow-engine.js   # 27 acceptance tests, one per known Ale Lab bug class
 node test-render.js       # every view, both leagues, zero JS errors
+node test-alerts.js       # phantom-alert guard: same slate+source only, first-load/source-switch baseline
 ```
 
 ## Data and freshness
