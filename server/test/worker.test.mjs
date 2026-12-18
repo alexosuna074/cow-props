@@ -75,12 +75,16 @@ const cardId = r.data.id;
 r = await call("GET", "/api/cards/" + cardId);
 check("fetch shared card public", r.status === 200 && r.data.card.username === "ale");
 r = await call("GET", "/api/cards");
+check("list shared cards requires login (no anonymous enumeration)", r.status === 401);
+r = await call("GET", "/api/cards", { token });
 check("list shared cards", r.data.cards.length === 1);
 
 // leaderboard
 r = await call("PUT", "/api/results", { token, body: { wins: 7, losses: 3, pushes: 0, profit: 42.5, staked: 100 } });
 check("results put", r.status === 200);
 r = await call("GET", "/api/leaderboard");
+check("leaderboard requires login (friends' profit is not public)", r.status === 401);
+r = await call("GET", "/api/leaderboard", { token });
 check("leaderboard shows user", r.data.leaderboard[0].username === "ale" && r.data.leaderboard[0].profit === 42.5);
 
 // alerts: admin-only post, public feed, push subscribe
@@ -92,6 +96,93 @@ r = await call("GET", "/api/alerts?since=0");
 check("alerts feed", r.data.alerts.length === 1 && r.data.alerts[0].title === "Scratch");
 r = await call("POST", "/api/push/subscribe", { token, body: { endpoint: "https://push.example/abc", keys: {} } });
 check("push subscribe stored", r.status === 200);
+
+
+// --- my-book / bet-log sync round-trip (inside slips.payload JSON, no migration)
+async function callRaw(method, path, rawBody, { token, headers = {} } = {}) {
+  const req = new Request("https://api.test" + path, {
+    method,
+    headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": "1.2.3.4",
+      ...(token ? { Authorization: "Bearer " + token } : {}), ...headers },
+    body: rawBody,
+  });
+  const res = await handle(req, env);
+  let data = null; try { data = await res.json(); } catch {}
+  return { status: res.status, data, headers: res.headers };
+}
+const myBookSlip = {
+  legs: [
+    { lg: "nba", id: "p1", side: "over", line: 24.5, odds: -115, player: "A", label: "Points",
+      my_book: true, board_line: 25.5, typed_line: 24.5, typed_odds: -115 },
+    { lg: "nba", id: "p2", side: "under", line: 7.5, odds: -110, player: "B", label: "Rebounds" },
+  ],
+  stake: 25,
+  bets: [{ t: 1766000000000, stake: 25, dec: 3.2, legs: [
+    { lg: "nba", id: "p1", side: "over", line: 24.5, odds: -115, player: "A", label: "Points",
+      my_book: true, board_line: 25.5, typed_line: 24.5, typed_odds: -115 }] }],
+  mybook: { name: "Hard Rock", only: true, legs: { p1: { line: 24.5, odds: -115 }, p3: { off: true } } },
+};
+r = await call("PUT", "/api/slip", { token, body: myBookSlip });
+check("slip put with bet log + mybook", r.status === 200);
+r = await call("GET", "/api/slip", { token });
+check("my-book leg round-trip (typed vs board line kept apart)",
+  r.data.slip.legs[0].my_book === true && r.data.slip.legs[0].typed_line === 24.5 &&
+  r.data.slip.legs[0].board_line === 25.5 && r.data.slip.legs[0].typed_odds === -115);
+check("non-my-book leg normalised (my_book false, board_line = line, typed_line null)",
+  r.data.slip.legs[1].my_book === false && r.data.slip.legs[1].board_line === 7.5 &&
+  r.data.slip.legs[1].typed_line === null);
+check("bet log round-trip with my_book/board_line/typed_line",
+  r.data.slip.bets.length === 1 && r.data.slip.bets[0].legs[0].my_book === true &&
+  r.data.slip.bets[0].legs[0].board_line === 25.5 && r.data.slip.bets[0].legs[0].typed_line === 24.5);
+check("mybook round-trip (name/only/typed/off)",
+  r.data.slip.mybook.name === "Hard Rock" && r.data.slip.mybook.only === true &&
+  r.data.slip.mybook.legs.p1.line === 24.5 && r.data.slip.mybook.legs.p3.off === true);
+
+// older client (only {legs,stake}) must not wipe the synced bet log/mybook
+r = await call("PUT", "/api/slip", { token, body: { legs: [{ lg: "nba", id: "p9", side: "over" }], stake: 10 } });
+check("old-style slip put still works", r.status === 200);
+r = await call("GET", "/api/slip", { token });
+check("old-style push preserves stored bets + mybook",
+  r.data.slip.legs[0].id === "p9" && r.data.slip.bets.length === 1 && r.data.slip.mybook.name === "Hard Rock");
+
+// results sync can also carry the bet log; slip legs are preserved
+r = await call("PUT", "/api/results", { token, body: { wins: 8, losses: 3, pushes: 1, profit: 55, staked: 125,
+  bets: [{ t: 1766000001000, stake: 10, dec: 2.0, legs: [
+    { lg: "nba", id: "p2", side: "under", line: 7.5, odds: -110, my_book: false, board_line: 7.5, typed_line: null }] }] } });
+check("results put with bets", r.status === 200);
+r = await call("GET", "/api/slip", { token });
+check("results-carried bet log stored, slip legs untouched",
+  r.data.slip.bets.length === 1 && r.data.slip.bets[0].t === 1766000001000 && r.data.slip.legs[0].id === "p9");
+
+// --- hardening: malformed / oversized bodies never overwrite stored data
+const slipBefore = JSON.stringify((await call("GET", "/api/slip", { token })).data.slip);
+r = await callRaw("PUT", "/api/slip", "{not json", { token });
+check("malformed JSON slip PUT 400", r.status === 400);
+r = await callRaw("PUT", "/api/slip", "", { token });
+check("empty slip PUT 400", r.status === 400);
+r = await callRaw("PUT", "/api/slip", "[1,2,3]", { token });
+check("non-object slip PUT 400", r.status === 400);
+r = await call("PUT", "/api/slip", { token, body: { legs: "nope", stake: 10 } });
+check("wrong-shape legs 400", r.status === 400);
+r = await callRaw("PUT", "/api/slip", JSON.stringify({ legs: [], stake: 10, pad: "x".repeat(70000) }), { token });
+check("oversized body 413", r.status === 413);
+r = await call("GET", "/api/slip", { token });
+check("stored slip unchanged after malformed/oversized PUTs", JSON.stringify(r.data.slip) === slipBefore);
+
+r = await callRaw("PUT", "/api/results", "{broken", { token });
+check("malformed JSON results PUT 400", r.status === 400);
+r = await call("PUT", "/api/results", { token, body: { wins: "many", losses: 0, pushes: 0, profit: 0, staked: 0 } });
+check("non-numeric results field 400 (no zero-overwrite)", r.status === 400);
+r = await call("GET", "/api/leaderboard", { token });
+check("stored results unchanged after malformed PUTs",
+  r.data.leaderboard[0].wins === 8 && r.data.leaderboard[0].profit === 55);
+
+r = await callRaw("POST", "/api/login", "{broken");
+check("malformed JSON login 400 (not 401)", r.status === 400);
+r = await callRaw("POST", "/api/register", "x".repeat(70000));
+check("oversized register body 413", r.status === 413);
+r = await callRaw("POST", "/api/cards", "{broken", { token });
+check("malformed JSON card POST 400", r.status === 400);
 
 // login rate limit: 10 failures / 15 min per ip+username
 for (let i = 0; i < 10; i++) await call("POST", "/api/login", { body: { username: "victim", password: "x" } });
