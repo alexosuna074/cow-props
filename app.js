@@ -484,7 +484,7 @@ document.addEventListener('click', e => {
   else if ('exportbets' in d) exportBets();
   else if ('alertsSeen' in d) { markAlertsSeen(); render(); }
   else if ('alerts' in d) { e.preventDefault(); Notification.requestPermission().then(() => renderChrome()); }
-  else if (d.slip) { const q = P(d.slip), why = q && slipBlock(S.lg, q); if (why) toast(why); else if (q) { SLIP.legs.push({lg: S.lg, id: d.slip, side: q.side}); saveSlip(); renderSlip(); } t.textContent = '✓ In slip'; $('#slipwrap').classList.add('show'); }
+  else if (d.slip) { const q = P(d.slip), why = q && slipBlock(S.lg, q); if (why) { toast(why); t.textContent = 'Not added'; } else if (q) { SLIP.legs.push({lg: S.lg, id: d.slip, side: q.side, line: q.line, odds: q.m[q.side].odds}); saveSlip(); renderSlip(); t.textContent = '✓ In slip'; $('#slipwrap').classList.add('show'); } }
   else if (d.unslip) { const k = SLIP.legs.findIndex(x => legKey(x.lg, x.id, x.side) === d.unslip); if (k >= 0) SLIP.legs.splice(k, 1); saveSlip(); renderSlip(); }
   else if ('clearslip' in d) { SLIP.legs = []; saveSlip(); renderSlip(); }
   else if ('slipbtn' in d) $('#slipwrap').classList.toggle('show');
