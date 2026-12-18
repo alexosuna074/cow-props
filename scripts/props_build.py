@@ -16,7 +16,8 @@ import props_data as D
 from collections import Counter
 
 from props_ctx import (blended_dvp, game_date_int, h2h_history, key_returning, load_history, margin, similar_teams_history, position_blend, proj_minutes, rest_flags, similar_history, team_dates,
-                       team_last_gids, top2_usage, trigger, weighted_proj, team_pace_asof, role_similarity, starter_role)
+                       team_last_gids, top2_usage, trigger, weighted_proj, team_pace_asof, role_similarity, starter_role,
+                       team_override, position_override, override_meta)
 from props_engine import dec, ev10, hit, imp, mean, model_probs3, model_probs_minutes, norm, project
 from props_filters import generic_filters, nba_filters
 
@@ -270,7 +271,17 @@ def build_league(lg):
             exc.append({"cat": cat, "player": b.player, "market": stat, "line": line, "why": why})
 
         # ---- player identity: the feed's team is the anchor. A name match is accepted only if that player's team agrees.
+        # Roster override (props_ctx.TEAM_OVERRIDES): box scores lag trades, so
+        # a traded player whose feed/game team is the NEW team is rescued from
+        # his old-team box-score rows instead of being skipped as a mismatch.
+        # The override is applied only when the new team is in tonight's game;
+        # trade-pending (feed/game still old team, e.g. Mitchell CLE on the
+        # Dec 18 board, Rui LAC Dec 16) keeps team/opp intact and is annotated
+        # pending in ctx -- never relabelled into a game he is not in.
         feed_team = code(b.player_team) if isinstance(b.player_team, str) else None
+        ovr_team = team_override(b.player) if lg == "nba" else None
+        ovr_applies = bool(ovr_team and ovr_team in (g["away"], g["home"])
+                           and (not feed_team or feed_team == ovr_team))
         cand = by_name.get(norm(b.player), [])
         if stat not in rows or not cand:
             skip("unmatched player", f"no box-score player named {b.player}" if not cand else f"stat {stat} not tracked")
@@ -280,6 +291,8 @@ def build_league(lg):
             if len(same) > 1:
                 skip("ambiguous player name", f"{len(same)} players named {b.player} on {feed_team}")
                 continue
+            if not same and ovr_applies and feed_team == ovr_team and len(cand) == 1:
+                same = [cand[0][0]]   # traded: history is old-team, identity is his
             if not same:
                 skip("team mismatch", f"feed says {b.player} plays for {feed_team}; box scores say {', '.join(sorted({t for _, t in cand}))}")
                 continue
@@ -290,8 +303,8 @@ def build_league(lg):
                 continue
             pid = cand[0][0]
         df = rows_by_pid[pid]
-        team = df.team.iloc[-1]
-        if not feed_team:    # no team in the feed: trust the latest box score only if it is recent
+        team = ovr_team if ovr_applies else df.team.iloc[-1]
+        if not feed_team and not ovr_applies:    # no team in the feed: trust the latest box score only if it is recent
             last = dt.datetime.strptime(str(int(df.date.max())), "%Y%m%d").date()
             if (dt.date.today() - last).days > 7:
                 skip("team mismatch", f"feed gives no team and the last box score ({last}) is more than 7 days old")
@@ -392,6 +405,15 @@ def build_league(lg):
                "dvp_label": pos, "dvp_pos": pos, "dvp_blend_note": ("hybrid: also plays " + "/".join(f"{k} {int(v * 100)}%" for k, v in shares.items()) + "; the projection uses a position blend, the number shown is the primary-position table value") if hybrid else None,
                "inj_notes": notes, "inj_risk": irisk, "competition": comp, "competition_note": cnote,
                "spread": spread_team, "single_book": single_book, "cohort": coh, "total": g["total"], "lg_total": lg_total, "tot_q1": tot_q1, "tot_q3": tot_q3, **x}
+        if lg == "nba" and ovr_team:
+            _m = override_meta("team", b.player) or {}
+            ctx["team_override"] = {"to": ovr_team, "applied": ovr_applies,
+                                    "pending": not ovr_applies and ovr_team != team,
+                                    "source": _m.get("source"), "expires": _m.get("expires")}
+        if lg == "nba" and position_override(b.player):
+            _m = override_meta("position", b.player) or {}
+            ctx["pos_override"] = {"to": pos, "listed": pos_listed,
+                                   "source": _m.get("source"), "expires": _m.get("expires")}
         script = {"total": g["total"], "lg_total": lg_total}
         fav = "pick'em" if not spread_team else (f"{team} favored by {abs(spread_team):g}" if spread_team < 0 else f"{opp} favored by {abs(spread_team):g}")
         ptxt = (f"; projected pace {gp_:.1f} vs league {lg_pace:.1f}" if gp_ is not None else "")
