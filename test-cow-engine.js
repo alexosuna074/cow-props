@@ -16,8 +16,9 @@ for (const lg of Object.keys(D.lg)) {
   ok(lg + ': no trigger-fail leg in picks', picks.every(p => p.cow.trigger.passes));
   ok(lg + ': no minutes-risk leg in picks', picks.every(p => !p.cow.minutesRisk));
   ok(lg + ': no steals/blocks leg in picks', picks.every(p => !/steal|block/i.test(p.stat + p.label)));
-  ok(lg + ': picks sorted by Cow score (monotonic)',
-    picks.every((p, i) => i === 0 || picks[i - 1].cow.score >= p.cow.score));
+  ok(lg + ': picks score-ordered except v4 threes/regime deferrals',
+    picks.every((p, i) => i === 0 || picks[i - 1].cow.score >= p.cow.score ||
+      p.stat === 'threes' || (p.cow.regime && p.cow.regime.capped)));
   ok(lg + ': every prop has matchup verdict, trigger text, reason, risk',
     L.props.every(p => p.cow && ['helps', 'neutral', 'fights'].includes(p.cow.matchup.verdict)
       && p.cow.trigger.text && p.cow.reason.length > 40 && p.cow.risk.length > 10));
