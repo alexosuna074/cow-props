@@ -14,20 +14,23 @@ const check = (name, ok) => { if (!ok) errors++; console.log((ok ? 'PASS ' : 'FA
 /* ---- static: index cache-bust, CSS chrome ---- */
 const index = fs.readFileSync('index.html', 'utf8');
 const css = fs.readFileSync('cow-v4.css', 'utf8');
-check('index cache-busted to v4d', index.includes('cow-v4.css?v=20261218v4d') &&
-  index.includes('cow-v4.js?v=20261218v4d') && !index.includes('v4c'));
+check('index cache-busted to v4e', index.includes('cow-v4.css?v=20261218v4e') &&
+  index.includes('cow-v4.js?v=20261218v4e') && !index.includes('v4d'));
 check('old 8-tab top nav hidden', /#nav\{display:none!important\}/.test(css));
 check('bottom nav exactly 5 columns + safe-area',
   css.includes('grid-template-columns:repeat(5,1fr)') &&
   css.includes('env(safe-area-inset-bottom)'));
 check('bottom nav active tab yellow', /\.v4nav button\.on\{color:var\(--v4yellow\)/.test(css));
-check('v4more hidden on Picks, small scroll row elsewhere',
-  css.includes('body.v4-picks .v4more{display:none!important}') &&
-  /\.v4more\{flex-wrap:nowrap;overflow-x:auto/.test(css));
-check('slim header + league pills + compact search',
-  css.includes('.seg button{min-height:32px') &&
-  css.includes('.search input{min-height:36px') &&
-  css.includes('.brand{font-size:16px'));
+check('one-row minimal top bar: search/fresh/more collapsed',
+  css.includes('.top-row2{display:none!important}') &&
+  css.includes('.fresh{display:none!important}') &&
+  css.includes('.v4more{display:none!important}') &&
+  css.includes('.top-row1 #lgseg{margin-left:auto'));
+check('BIG pick cards: 104px pic, 22px name, rank badge, line chip, graph',
+  css.includes('.v4pick-pic{width:104px!important') &&
+  css.includes('.v4pick-name{font-size:22px!important') &&
+  css.includes('.v4rankbadge{') && css.includes('.v4linechip.over{') &&
+  css.includes('.v4graph i.hit{') && css.includes('.v4graph i.miss{'));
 check('compact row + market tab styles present',
   css.includes('.v4row{') && css.includes('.v4ptabs{') &&
   css.includes('.v4cs-dot.hit') && css.includes('.v4cs-dot.miss'));
@@ -99,10 +102,16 @@ check('market tabs present with All + counts',
   at('class="v4ptabs"') >= 0 && at('data-v4pstat="all"') >= 0);
 check('compact rows present, one per pick',
   (html.match(/class="v4row"/g) || []).length >= picks);
-check('first-screen order: record < slide < market tabs < rows',
-  at('class="v4record"') < at('class="v4slide"') &&
-  at('class="v4slide"') < at('class="v4ptabs"') &&
-  at('class="v4ptabs"') < at('class="v4row"'));
+check("title COW'S PICKS", html.includes("COW'S PICKS"));
+check('first-screen order: record < market tabs < filter pills < slide < rows',
+  at('class="v4record"') < at('class="v4ptabs"') &&
+  at('class="v4ptabs"') < at('class="v4pills"') &&
+  at('class="v4pills"') < at('class="v4slide"') &&
+  at('class="v4slide"') < at('class="v4row"'));
+check('big card carries rank badge, line chip, L10 dots, red/green graph, model',
+  at('v4rankbadge') >= 0 && at('v4linechip') >= 0 &&
+  at('v4pick-dots') >= 0 && at('v4graph') >= 0 &&
+  at('v4pick-model') >= 0 && at('model chance') >= 0);
 check('row carries picture, L10 dots, grade pill, model/edge, slip add',
   at('v4av') >= 0 && at('v4cs-dot') >= 0 && at('L10</span>') >= 0 &&
   at('v4cs-pill') >= 0 && at('% model') >= 0 && at('edge</span>') >= 0 &&
@@ -125,5 +134,5 @@ if (stat) {
     filtered >= 1 && filtered <= picks);
 }
 
-console.log(errors ? '\n' + errors + ' v4d parity errors' : '\nAll v4d parity checks pass');
+console.log(errors ? '\n' + errors + ' v4e parity errors' : '\nAll v4e parity checks pass');
 process.exit(errors ? 1 : 0);
