@@ -104,3 +104,11 @@ judges, so website picks/Cow's Play/cards match Muse. Every Muse refresh
 must run `scripts/sync_muse_board.py <getboard.json>` and push
 `muse-board.js` + `version.json` (PAT helper) alongside the website
 workflow dispatch. Stale-slate snapshots are ignored by the site.
+
+**PAT expiry:** the fine-grained GitHub PAT the helper uses (scoped to
+`alexosuna074/cow-props`) expires **~Dec 2027** — renew it before then or
+Muse-board pushes and workflow dispatches will start failing auth. Renewal
+is a human step (GitHub settings → developer settings → fine-grained
+tokens); never paste the token value into chat, code, or this repo.
+`server/.admin_key` and `server/.env*` are gitignored and excluded/abort-
+guarded in `scripts/publish_site.sh` — they must never reach the site repo.
