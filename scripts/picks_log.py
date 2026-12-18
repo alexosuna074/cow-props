@@ -742,7 +742,7 @@ def merge_record(shipped, fresh):
              or fe.get("pending_picks", 0) > se.get("pending_picks", 0)
              or any((fe.get(k) or {}).get("n", 0) >= (se.get(k) or {}).get("n", 0)
                     and (fe.get(k) or {}).get("w", 0) != (se.get(k) or {}).get("w", 0)
-                    for k in ("picks", "card_picks", "full_pass", "model")))
+                    for k in ("picks", "card_picks", "full_pass", "model"))
              or (fresh.get("clv_tab") or {}).get("definition") != (shipped.get("clv_tab") or {}).get("definition"))
     if not newer:
         return None
