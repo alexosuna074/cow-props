@@ -33,6 +33,34 @@ for (const lg of Object.keys(D.lg)) {
     picks.every(p => !(p.m[p.side].odds < -160 && p.cow.edge < 0.04)));
 }
 
+/* v4 sample-board invariants: picks share card protections. */
+for (const lg of Object.keys(D.lg)) {
+  const L = D.lg[lg], byId = {}; L.props.forEach(p => byId[p.id] = p);
+  const picks = L.picks.map(id => byId[id]);
+  const gameCount = {}; picks.forEach(p => gameCount[p.game] = (gameCount[p.game] || 0) + 1);
+  ok(lg + ': v4 picks dynamic max 8 with picks_meta',
+    L.picks_meta && L.picks_meta.dynamic === true && L.picks_meta.max === 8
+    && L.picks_meta.count === picks.length && picks.length <= 8
+    && /not manufactured/.test(L.picks_meta.note));
+  ok(lg + ': v4 picks clear p>=55% / edge>=+2 / line>0.5 floor',
+    picks.every(p => p.m[p.side].p >= 0.55 && p.cow.edge >= 0.02 && p.line > 0.5));
+  ok(lg + ': v4 picks threes caps (1 top4, 2 top8) and max 3 per game',
+    picks.slice(0, 4).filter(p => p.stat === 'threes').length <= 1
+    && picks.filter(p => p.stat === 'threes').length <= 2
+    && Object.values(gameCount).every(n => n <= 3));
+  ok(lg + ': v4 picks only earliest ET slate date, later props flagged off-slate',
+    picks.every(p => COW.etDate(p.start) === L.picks_meta.slate_date && !p.off_slate)
+    && L.props.filter(p => COW.etDate(p.start) !== L.picks_meta.slate_date)
+      .every(p => p.off_slate === true));
+  ok(lg + ': v4 no regime under in picks top 2; stretch legs carry a reason',
+    picks.slice(0, 2).every(p => !(p.cow.regime && !p.cow.regime.exempt))
+    && picks.every(p => !p.cow.stretch || !!p.cow.stretch_reason));
+  const stakeCards = [...L.cow_cards.windows, L.cow_cards.best, L.cow_play]
+    .filter(c => c && c.legs && c.legs.length);
+  ok(lg + ': v4 no Kelly stake on any card with a stretch leg',
+    stakeCards.every(c => !c.legs.some(l => l.stretch) || c.stake === 0));
+}
+
 /* Synthetic legs for rules the sample slate may not contain. */
 function leg(over) {
   const src = D.lg.nba.props[0] || D.lg.nfl.props[0]; const base = JSON.parse(JSON.stringify(src)); base.lg='nba';
@@ -108,6 +136,202 @@ ok('injury-minutes under is flagged/docked, not excluded (Murray case)',
 let badMu = COW.evaluate(injLeg({rank: 29, n: 30, val: 7.5, lg: 5.82}), 'under');
 ok('injury-minutes penalty larger when matchup fights the under',
   badMu.injMin && badMu.injMin.penalty > goodMu.injMin.penalty * 2 && badMu.eligible);
+
+/* ---- v4 engine regressions (Dec 17 top-8 went 2/8) ---- */
+let seq = 0;
+function mk(over) {
+  const q = JSON.parse(JSON.stringify(soloSrc)); seq++;
+  q.id = 'syn-' + seq; q.pid = 'pid-' + seq; q.player = 'Syn Player ' + seq;
+  q.game = 9000 + seq; q.start = '2026-12-18T00:00:00.000Z'; /* Dec 17 ET */
+  q.team = 'AAA'; q.opp = 'BBB'; q.home = true;
+  return Object.assign(q, over || {});
+}
+function mkThrees(over) {
+  return mk(Object.assign({stat: 'threes', label: '3-Pointers Made', line: 2.5, proj: 3.6,
+    vals: [3, 4, 3, 5, 3, 4, 3, 4, 5, 3],
+    avg: {season: 3.7, l10: 3.7, l5: 3.8, l3: 4, median: 3.5}}, over || {}));
+}
+function mkUnder(over) {
+  const q = mk(Object.assign({line: 20.5, proj: 15,
+    vals: [14, 16, 15, 13, 17, 14, 15, 16, 14, 15],
+    avg: {season: 15, l10: 14.9, l5: 14.8, l3: 14.7, median: 15}}, over || {}));
+  q.m.under.p = 0.62; q.m.under.edge = 0.05; q.m.under.odds = -110;
+  q.m.over.p = 0.38; q.m.over.edge = -0.05;
+  return q;
+}
+function applySyn(props, lg, meta, games) {
+  const wrap = {meta: meta || {}, lg: {}};
+  wrap.lg[lg || 'nba'] = {props: props, games: games || [], picks: [], parlays: []};
+  return COW.apply(wrap).lg[lg || 'nba'];
+}
+function pickProps(L) { const by = {}; L.props.forEach(p => by[p.id] = p); return L.picks.map(id => by[id]); }
+function failChip(q, side, id) {
+  q.m[side].F = q.m[side].F.map(f => f.id === id ? {...f, pass: false} : f);
+}
+
+/* Threes caps: five loud threes legs cannot flood the top 8. */
+{
+  const props = [];
+  for (let i = 0; i < 5; i++) { const t = mkThrees(); t.m.over.p = 0.68 - i * 0.01; t.m.over.edge = 0.08 - i * 0.005; props.push(t); }
+  for (let i = 0; i < 6; i++) { const t = mk(); t.m.over.p = 0.62 - i * 0.005; t.m.over.edge = 0.05 - i * 0.003; props.push(t); }
+  const picks = pickProps(applySyn(props));
+  ok('v4 picks: max 1 threes in top 4, max 2 in top 8',
+    picks.length === 8
+    && picks.slice(0, 4).filter(p => p.stat === 'threes').length === 1
+    && picks.filter(p => p.stat === 'threes').length === 2);
+}
+
+/* Floor + hard protections + dynamic count: only 3 qualify, picks stay 3. */
+{
+  const clean = [mk(), mk(), mk()];
+  const pFloor = mk(); pFloor.m.over.p = 0.54;
+  const edgeFloor = mk(); edgeFloor.m.over.edge = 0.015;
+  const tiny = mkThrees({line: 0.5, proj: 1.2, vals: [1, 1, 0, 1, 2, 1, 0, 1, 1, 2],
+    avg: {season: 1, l10: 1, l5: 1, l3: 1.3, median: 1}});
+  const qLeg = mk(); qLeg.q = true; qLeg.status = {s: 'Questionable', note: 'q'};
+  const outLeg = mk(); outLeg.q = false; outLeg.status = {s: 'Out', note: 'out'};
+  const f1 = mk(); failChip(f1, 'over', 'F1');
+  const f2 = mk(); failChip(f2, 'over', 'F2');
+  const mins = mk(); mins.pm = {proj: 18, l10: 20, low: 15, high: 21, notes: []}; mins.ctx.pm = mins.pm;
+  const L = applySyn([...clean, pFloor, edgeFloor, tiny, qLeg, outLeg, f1, f2, mins]);
+  const picks = pickProps(L);
+  ok('v4 picks: p/edge floor, tiny, Q/Out, F1/F2, minutes-risk all excluded; dynamic count 3',
+    picks.length === 3 && picks.every(p => clean.includes(p))
+    && L.picks_meta.count === 3 && L.picks_meta.dynamic === true);
+}
+
+/* Per-game cap. */
+{
+  const same = Array.from({length: 6}, () => mk({game: 777}));
+  const other = [mk(), mk(), mk()];
+  const picks = pickProps(applySyn([...same, ...other]));
+  ok('v4 picks: max 3 per game',
+    picks.filter(p => p.game === 777).length === 3 && picks.length === 6);
+}
+
+/* Regime under: score capped 88, deferred out of the top 2 even though
+   its capped score beats the two minor-fail legs ahead of it. */
+{
+  const regime = mkUnder();
+  regime.ctx = Object.assign({}, regime.ctx,
+    {inj_notes: ['Teammates out: Alpha One, Bravo Two, Charlie Three']});
+  const others = [mk(), mk()];
+  others.forEach(q => failChip(q, 'over', 'F4')); /* minor fail, score <80 */
+  const L = applySyn([regime, ...others]);
+  const picks = pickProps(L);
+  ok('v4 regime under: score <=88, rank-capped to pick 3, risk named',
+    regime.cow.regime && !regime.cow.regime.exempt && regime.cow.regime.rankCap === 2
+    && regime.cow.score <= 88 && picks.length === 3 && picks[2] === regime
+    && /Regime-change under ceiling/.test(regime.cow.risk));
+}
+
+/* Trade-pending outs do not count as rotation outs. */
+{
+  const den = mkUnder({team: 'DEN'});
+  den.ctx = Object.assign({}, den.ctx, {inj_notes:
+    ['Teammates out: Rui Hachimura, Derrick Jones Jr, Kris Dunn, Real Rotation Guy']});
+  const denEv = COW.evaluate(den, 'under');
+  const tagged = mkUnder();
+  tagged.ctx = Object.assign({}, tagged.ctx, {inj_notes:
+    ['Teammates out: Alpha One (trade pending), Bravo Two, Charlie Three']});
+  const noted = mkUnder();
+  noted.ctx = Object.assign({}, noted.ctx, {inj_notes:
+    ['Teammates out: Alpha One, Bravo Two, Charlie Three',
+     'Alpha One is trade-pending and not with the team']});
+  ok('v4 trade-pending outs excluded (DEN names, tag, and trade note)',
+    denEv.matesOut.n === 1 && denEv.matesOut.excluded.length === 3 && !denEv.regime
+    && COW.evaluate(tagged, 'under').matesOut.n === 2
+    && COW.evaluate(noted, 'under').matesOut.n === 2);
+}
+
+/* Strong matchup exempts the regime ceiling. */
+{
+  const strong = mkUnder();
+  strong.allowed = {rank: 1, n: 30, val: 10, lg: 20};
+  strong.ctx = Object.assign({}, strong.ctx,
+    {inj_notes: ['Teammates out: Alpha One, Bravo Two, Charlie Three']});
+  const ev = COW.evaluate(strong, 'under');
+  ok('v4 regime under exempt when matchup helps strongly',
+    ev.regime && ev.regime.exempt === true && ev.regime.rankCap === null && ev.score > 88);
+}
+
+/* Stretch labeling: score<90, near floor, and clean non-stretch. */
+{
+  const minor = mk(); failChip(minor, 'over', 'F4');
+  const minorEv = COW.evaluate(minor, 'over');
+  const near = mk(); near.m.over.p = 0.56; near.m.over.edge = 0.025;
+  const nearEv = COW.evaluate(near, 'over');
+  const cleanEv = COW.evaluate(mk(), 'over');
+  ok('v4 stretch: score<90 and near-floor labeled with reason; clean leg not stretch',
+    minorEv.stretch && /below 90/.test(minorEv.stretch_reason)
+    && nearEv.score >= 90 && nearEv.stretch
+    && /near the 55% floor/.test(nearEv.stretch_reason)
+    && /near the \+2 floor/.test(nearEv.stretch_reason)
+    && cleanEv.stretch === false && cleanEv.stretch_reason === null);
+}
+
+/* Slate-date guard, NBA and NFL: earliest ET date only for picks/cards,
+   later props remain browsable and flagged. */
+for (const lg of ['nba', 'nfl']) {
+  const early = [mk({lg: lg}), mk({lg: lg}), mk({lg: lg})];
+  const late = [mk({lg: lg, start: '2026-12-19T00:00:00.000Z'}),
+    mk({lg: lg, start: '2026-12-19T00:00:00.000Z'})];
+  late.forEach(q => { q.m.over.p = 0.70; q.m.over.edge = 0.08; });
+  early.forEach(q => { q.game = 111; }); late.forEach(q => { q.game = 222; });
+  const meta = {}; meta[lg + '_slate_date'] = '2026-12-17';
+  const games = [
+    {id: 111, away: 'AAA', home: 'BBB', start: '2026-12-18T00:00:00.000Z', spread_home: 0, total: 220},
+    {id: 222, away: 'CCC', home: 'DDD', start: '2026-12-19T00:00:00.000Z', spread_home: 0, total: 220}];
+  const L = applySyn([...late, ...early], lg, meta, games);
+  const picks = pickProps(L);
+  const lateCard = L.cow_cards.per_game.find(c => /CCC/.test(c.name));
+  ok('v4 slate date (' + lg + '): picks/cards earliest ET date only, later props flagged browse-only',
+    L.picks_meta.slate_date === '2026-12-17'
+    && picks.length === 3 && picks.every(p => early.includes(p))
+    && late.every(p => p.off_slate === true && L.props.includes(p))
+    && L.cow_cards.best.legs.every(l => early.some(p => p.id === l.id))
+    && lateCard.legs.length === 0 && /Off-slate/.test(lateCard.empty));
+}
+
+/* fillTo4: never banned/Q/Out/minutes/F1/steals/used; stretch on a clone,
+   shared prop never mutated. */
+{
+  const clean = [mk(), mk(), mk(), mk()];
+  const usedClean = mk();
+  const loud = q => { q.m.over.p = 0.70; q.m.over.edge = 0.08; return q; };
+  const banned1 = loud(mk({player: 'Kyle Kuzma'}));
+  const banned2 = loud(mk({player: 'Chris Olave'}));
+  const qLeg = loud(mk()); qLeg.q = true; qLeg.status = {s: 'Questionable', note: 'q'};
+  const outLeg = loud(mk()); outLeg.q = false; outLeg.status = {s: 'Out', note: 'out'};
+  const mins = loud(mk()); mins.pm = {proj: 18, l10: 20, low: 15, high: 21, notes: []}; mins.ctx.pm = mins.pm;
+  const f1 = loud(mk()); failChip(f1, 'over', 'F1');
+  const steals = loud(mk({stat: 'steals', label: 'Steals', line: 1.5, proj: 2.5,
+    vals: [2, 3, 2, 2, 3, 2, 1, 2, 3, 2],
+    avg: {season: 2.2, l10: 2.2, l5: 2.2, l3: 2.3, median: 2}}));
+  const L = applySyn([...clean, usedClean, banned1, banned2, qLeg, outLeg, mins, f1, steals]);
+  const used = {}; used[usedClean.id] = 1;
+  const filled = COW.fillTo4(L, [], {used: used});
+  const byId = {}; L.props.forEach(p => byId[p.id] = p);
+  ok('v4 fillTo4: only clean legs, used respected, stretch cloned not mutated',
+    filled.length === 4
+    && filled.every(p => clean.includes(byId[p.id]))
+    && filled.every(p => p.cow.stretch === true && /fill leg/.test(p.cow.stretch_reason))
+    && filled.every(p => p !== byId[p.id] && byId[p.id].cow.stretch === false));
+}
+
+/* Kelly: stretch card stakes 0 with reason; clean card stakes >0. */
+{
+  const stretchProps = [mk(), mk(), mk(), mk()];
+  stretchProps.forEach(q => failChip(q, 'over', 'F4'));
+  const sL = applySyn(stretchProps);
+  const cL = applySyn([mk(), mk(), mk(), mk()]);
+  ok('v4 Kelly: no stake on stretch legs, stake on clean card',
+    sL.cow_cards.best.legs.length === 4 && sL.cow_cards.best.stake === 0
+    && /No Kelly stake on stretch legs/.test(sL.cow_cards.best.stake_note)
+    && sL.cow_play.stake === 0
+    && cL.cow_cards.best.legs.length === 4 && cL.cow_cards.best.stake > 0
+    && cL.cow_cards.best.stretch_legs.length === 0);
+}
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
