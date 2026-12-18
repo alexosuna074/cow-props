@@ -27,6 +27,20 @@ def props_from(path):
     return d.get("props") or []
 
 
+def _compact(o):
+    """Trim load size (~5.4MB -> ~4.4MB) without dropping displayed data:
+    drop unused duplicates (h2h.last/dates, history_seasons), shorten the
+    repeated method string, and write whole floats as ints."""
+    if isinstance(o, dict):
+        return {k: _compact(v) for k, v in o.items()
+                if k not in ("last", "dates", "history_seasons")}
+    if isinstance(o, list):
+        return [_compact(x) for x in o]
+    if isinstance(o, float) and o == int(o):
+        return int(o)
+    return o
+
+
 def main():
     keys = {}
     import datetime as _dt2
@@ -53,6 +67,11 @@ def main():
         sim = similar_teams_history(pid_i, opp, stat, season_avg)
         if h2h.get("games") or (sim.get("defense") or {}).get("games"):
             out[f"{pid}|{stat}|{opp}"] = {"h2h": h2h, "similar": sim}
+    out = _compact(out)
+    for _v in out.values():
+        if isinstance(_v.get("similar"), dict):
+            _v["similar"]["method"] = ("defense: nearest def rating; style: nearest "
+                                        "pace/3pt-rate/blk/drb-share (current season)")
     import datetime as _dt
     _meta = {"generated": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
              "keys": len(keys), "histories": len(out)}
