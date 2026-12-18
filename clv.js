@@ -30,7 +30,8 @@ function viewCLV() {
   const legs = (C.legs || []).filter(l => (CV.tier === 'all' || l.tier_name === CV.tier) && (CV.mk === 'all' || l.label === CV.mk));
   const tiers = Object.keys(C.by_tier || {}), mks = Object.keys(C.by_market || {});
   return `<h1>Closing line value</h1><div class="sub">A leg beats the close when the closing line moved toward its side (over: close higher than the ranked line; under: close lower), or the line is the same and the closing price for its side is worse than the price it was ranked at.
-    ${noClose ? `<b>${noClose} started legs have no close captured</b> and are left out of every number below.` : ''}</div>
+    ${noClose ? `<b>${noClose} started legs have no close captured</b> and are left out of every number below.` : ''}
+    <br>${esc(C.definition || 'Close = last pre-tip snapshot after the pick, within 12h of tip.')} Sample: ${C.n_rated || 0} rated of ${C.n_started || 0} started${C.n_excluded_stale_close ? ` (${C.n_excluded_stale_close} stale/pre-pick closes excluded)` : ''} — small samples are direction only.</div>
   <div class="grid2" style="margin-top:12px"><div class="panel"><h2>Overall</h2><div class="kv"><div><span class="mono">Beat the close</span><b class="${o.beat >= 0.5 ? 'hg' : 'hr'}">${cvPct(o.beat)}</b></div><div><span class="mono">Legs rated</span><b>${o.n || 0}</b></div><div><span class="mono">Avg line CLV</span><b>${cvNum(o.avg_line)}</b></div><div><span class="mono">Top-5 picks</span><b>${cvPct((C.picks || {}).beat)} of ${(C.picks || {}).n || 0}</b></div></div></div>
     <div class="panel"><h2>Rolling beat-the-close rate</h2>${cvChart(C.series)}</div></div>
   <div class="grid2" style="margin-top:12px">${cvTable('By tier', C.by_tier)}${cvTable('By market', C.by_market)}${typeof ccClvPanel === 'function' ? ccClvPanel() : ''}</div>
