@@ -11,20 +11,31 @@ const passNow = p => { const t = (p.m[p.side] || {}).trigger; return t ? !!t.pas
 /* watchlist: remembers the line and trigger state at the time of the last check; alerts when the trigger flips either way or the line moves 1+ point */
 function watchToggle(id) {
   const p = P(id); if (!p) return;
-  if (WL[id]) delete WL[id]; else WL[id] = {lg: S.lg, line: p.line, pass: passNow(p), side: p.side, alerts: []};
+  if (WL[id]) delete WL[id];
+  else WL[id] = {lg: S.lg, line: p.line, pass: passNow(p), side: p.side, alerts: [],
+    stamp: typeof boardStamp === 'function' ? boardStamp(D.meta, S.lg) : undefined};
   wlSave();
 }
-function watchCheck(quiet) {
-  const fresh = [];
+/* rebaselineLgs: leagues whose board just switched source/slate in poll();
+   their watched lines are re-baselined silently, never alerted on the seam.
+   Same when the stored stamp no longer matches the board on load. */
+function watchCheck(quiet, rebaselineLgs) {
+  const fresh = [], rebase = new Set(rebaselineLgs || []);
+  let dirty = false;
   for (const [id, w] of Object.entries(WL)) {
     const p = ((IDX[w.lg] || {byId: {}}).byId)[id]; if (!p) continue;
     const ps = passNow(p), a = [];
+    const stamp = typeof boardStamp === 'function' ? boardStamp(D.meta, w.lg) : undefined;
+    if (rebase.has(w.lg) || (w.stamp && stamp && w.stamp !== stamp)) {
+      w.line = p.line; w.pass = ps; if (stamp) w.stamp = stamp; dirty = true; continue;
+    }
     if (w.pass != null && ps != null && ps !== w.pass) a.push(`${p.player} ${p.label}: trigger ${ps ? 'now passes' : 'now FAILS'} at ${p.line}`);
     if (Math.abs(p.line - w.line) >= 1) a.push(`${p.player} ${p.label}: line moved ${w.line} → ${p.line}`);
-    if (a.length) { w.alerts = (w.alerts || []).concat(a.map(t => ({t, at: Date.now()}))).slice(-6); w.line = p.line; w.pass = ps; fresh.push(...a); }
-    else if (w.pass == null && ps != null) w.pass = ps;
+    if (a.length) { w.alerts = (w.alerts || []).concat(a.map(t => ({t, at: Date.now()}))).slice(-6); w.line = p.line; w.pass = ps; if (stamp) w.stamp = stamp; fresh.push(...a); }
+    else if (w.pass == null && ps != null) { w.pass = ps; dirty = true; }
   }
-  if (fresh.length) { wlSave(); if (!quiet && typeof toast === 'function') toast('Watchlist: ' + fresh.slice(0, 3).join(' · ') + (fresh.length > 3 ? '…' : '')); }
+  if (fresh.length || dirty) wlSave();
+  if (fresh.length) { if (!quiet && typeof toast === 'function') toast('Watchlist: ' + fresh.slice(0, 3).join(' · ') + (fresh.length > 3 ? '…' : '')); }
   return fresh;
 }
 const watchBadge = p => { const w = WL[p.id]; return w ? `<span class="mvb" title="On your watchlist">${(w.alerts || []).length ? '🔔 ' + w.alerts[w.alerts.length - 1].t.replace(/^[^:]+: /, '') : '★ watching'}</span>` : ''; };
