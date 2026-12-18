@@ -328,5 +328,59 @@ check("position overrides intact (Harden SG, Collins C)",
       PCX.POSITION_OVERRIDES.get("james harden") == "SG"
       and PCX.POSITION_OVERRIDES.get("john collins") == "C")
 
+# P0 Dec 18, 2026: roster/trade registry (internal codes, norm keys, expiry)
+_expected_teams = {
+    "Aaron Gordon": "LAC", "Zeke Nnaji": "LAC", "Rui Hachimura": "DEN",
+    "Derrick Jones Jr.": "DEN", "Kris Dunn": "DEN", "Zaccharie Risacher": "DAL",
+    "Julius Randle": "BKN", "Naz Reid": "CHA", "Tyler Herro": "MIL",
+    "Bobby Portis": "MIA", "Mikal Bridges": "NY", "Michael Porter Jr.": "NO",
+    "Bones Hyland": "MIN", "LaMelo Ball": "MIN", "Anthony Davis": "WSH",
+    "Donovan Mitchell": "MIA", "Caleb Martin": "DAL", "James Harden": "CLE",
+    "Ja Morant": "POR", "DeMar DeRozan": "DEN", "Cameron Johnson": "DEN",
+    "LeBron James": "PHI", "Jaylen Brown": "PHI", "Dean Wade": "PHI",
+    "Kelly Oubre Jr.": "IND", "Ivica Zubac": "IND"}
+check("team overrides: full Dec 18 roster list (Jr suffixes norm-stripped)",
+      all(PCX.team_override(n, today="2026-12-18") == t for n, t in _expected_teams.items()),
+      str({n: PCX.team_override(n, today="2026-12-18") for n, t in _expected_teams.items()
+           if PCX.team_override(n, today="2026-12-18") != t}))
+check("override registry carries source + 2027-02-11 expiry for every entry",
+      all(PCX.OVERRIDE_META.get((kind, k), {}).get("source")
+          and PCX.OVERRIDE_META[(kind, k)]["expires"] == "2027-02-11"
+          for kind, table in (("team", PCX.TEAM_OVERRIDES),
+                              ("position", PCX.POSITION_OVERRIDES),
+                              ("starter", PCX.STARTER_OVERRIDES)) for k in table))
+check("expired overrides are ignored after the trade-deadline recheck date",
+      PCX.team_override("Aaron Gordon", today="2027-02-12") is None
+      and PCX.position_override("James Harden", today="2027-02-12") is None
+      and PCX.starter_role("Cameron Johnson", 0.0, today="2027-02-12") == (False, 0.0, False)
+      and PCX.team_override("Aaron Gordon", today="2027-02-11") == "LAC")
+check("position_blend applies Harden SG / Collins C before DvP",
+      PCX.position_blend(None, "PG", "James Harden") == ("SG", {"SG": 1.0}, False)
+      and PCX.position_blend(None, "PF", "John Collins") == ("C", {"C": 1.0}, False))
+_pb2 = (Path(__file__).resolve().parent / "props_build.py").read_text()
+check("props_build wires team override into identity (rescue + pending annotation)",
+      "team_override(b.player)" in _pb2 and "ovr_applies" in _pb2
+      and '"pending": not ovr_applies' in _pb2)
+_ms = (ROOT / "muse-sync.js").read_text()
+check("muse-sync mirrors team/position/starter overrides with expiry + pending guard",
+      all(s in _ms for s in ("TEAM_OVERRIDES", "POSITION_OVERRIDES",
+                             "STARTER_OVERRIDES", "2027-02-11", "pending: true",
+                             "'donovan mitchell': 'MIA'", "'cameron johnson': 'DEN'")))
+_gi = (ROOT / ".gitignore").read_text()
+_ps = (Path(__file__).resolve().parent / "publish_site.sh").read_text()
+check("security: .gitignore covers admin key + server env",
+      all(s in _gi for s in ("server/.admin_key", "*.admin_key", "server/.env*")))
+check("security: publish excludes server/secrets/working data and aborts on leak",
+      all(s in _ps for s in ("--exclude='server'", "--exclude='*.admin_key'",
+                             "--exclude='.env*'", "--exclude='nba'", "--exclude='odds'",
+                             "ABORTED: secret file present")))
+_st = (ROOT / "starters.js").read_text()
+check("starters: ET date, ESPN abbrev map, all-5 CONFIRMED, cache/in-flight",
+      all(s in _st for s in ("America/New_York", "GSW: 'GS'", "NOP: 'NO'",
+                             "NYK: 'NY'", "SAS: 'SA'", "UTA: 'UTAH'", "WAS: 'WSH'",
+                             "t.starters.length === 5", "__startersCache",
+                             "__startersInflight", "Promise.all")))
+check("starters: no UTC-date ESPN query left", "getUTCDate" not in _st)
+
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
