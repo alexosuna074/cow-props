@@ -6,10 +6,58 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from props_engine import mean, hit, model_probs
+from props_engine import mean, hit, model_probs, norm
 
 SINGLE_LIKE = {"assists", "rebounds", "ra"}
 POS5 = ("PG", "SG", "SF", "PF", "C")
+
+# --- Roster / role override registry (P0, Dec 18, 2026) ---------------------
+# Feeds (box scores, play-by-play position shares, last-5 starter share) lag
+# trades and misread roles, which flips team/opp, DvP and minutes-risk reads.
+# These flat dicts stay flat (existing consumers/tests read them directly);
+# OVERRIDE_META carries source + expiry per entry. Keys are norm() form
+# (lowercase, punctuation and Jr/Sr/II suffixes stripped), matching nname.
+# Team codes are INTERNAL board codes (NY not NYK, NO not NOP, WSH not WAS,
+# GS/SA/UTAH likewise; see NBA_CODE in props_data.py).
+# Expiry: 2027-02-11 (trade deadline) for roster entries -- after that the
+# feed must have caught up or the entry must be re-verified and renewed;
+# expired entries are ignored, never silently kept. Position/starter role
+# entries expire the same day for one re-verification pass.
+# Sources: "board" = verified on muse-board.js / data.js Dec 16-18, 2026;
+# "memory" = Alejandro correction in memory; "trade" = Dec 16 DEN/LAC trade
+# (trade-pending on the Dec 17 board, so the old team may still show until
+# the feed/game actually lists the new team -- see props_build/muse-sync:
+# a team override is only APPLIED when the new team is in tonight's game,
+# otherwise it is annotated pending and team/opp are left uncorrupted).
+_EXP = "2027-02-11"
+TEAM_OVERRIDES = {
+    # Dec 16 Denver trade: Gordon + Nnaji -> LAC;
+    # Rui Hachimura + Derrick Jones Jr. + Kris Dunn -> DEN (pending Dec 17).
+    "aaron gordon": "LAC", "zeke nnaji": "LAC",
+    "rui hachimura": "DEN", "derrick jones": "DEN", "kris dunn": "DEN",
+    "zaccharie risacher": "DAL",
+    "julius randle": "BKN",          # board Dec 18: BKN (memory agrees)
+    "naz reid": "CHA",               # board Dec 18: CHA (memory agrees)
+    "tyler herro": "MIL",            # data.js Dec 16: MIL
+    "bobby portis": "MIA",           # data.js Dec 16: MIA
+    "mikal bridges": "NY",           # board Dec 18: NY
+    "michael porter": "NO",          # Michael Porter Jr. -> NO (NOP external)
+    "bones hyland": "MIN",           # board Dec 18: MIN
+    "lamelo ball": "MIN",            # board Dec 18: MIN
+    "anthony davis": "WSH",          # board Dec 18: WSH (WAS external)
+    "donovan mitchell": "MIA",       # NOTE: board Dec 18 still lists CLE;
+                                     # applied only once MIA is his game team
+    "caleb martin": "DAL",           # data.js Dec 16: DAL
+    "james harden": "CLE",           # board Dec 18: CLE
+    "ja morant": "POR",
+    "demar derozan": "DEN",
+    "cameron johnson": "DEN",
+    "lebron james": "PHI",
+    "jaylen brown": "PHI",
+    "dean wade": "PHI",
+    "kelly oubre": "IND",            # Kelly Oubre Jr. -> IND
+    "ivica zubac": "IND",            # data.js Dec 16: IND
+}
 # Alejandro corrections Dec 16, 2026: play-by-play shares misread these two
 # and flipped their DvP matchup reads. Actual current role wins.
 POSITION_OVERRIDES = {"james harden": "SG", "john collins": "C"}
@@ -20,15 +68,62 @@ POSITION_OVERRIDES = {"james harden": "SG", "john collins": "C"}
 # as a starter on the next board build.
 STARTER_OVERRIDES = {"cameron johnson": True}
 
+OVERRIDE_META = {}
+for _k, _v in TEAM_OVERRIDES.items():
+    OVERRIDE_META[("team", _k)] = {
+        "value": _v, "expires": _EXP,
+        "source": ("trade Dec 16, 2026 DEN/LAC, trade-pending Dec 17 board"
+                   if _k in ("aaron gordon", "zeke nnaji", "rui hachimura",
+                             "derrick jones", "kris dunn")
+                   else "board muse-board.js/data.js Dec 16-18, 2026 + memory roster list Dec 18, 2026")}
+for _k, _v in POSITION_OVERRIDES.items():
+    OVERRIDE_META[("position", _k)] = {
+        "value": _v, "expires": _EXP,
+        "source": "Alejandro correction Dec 16, 2026 (board PG/PF flipped DvP read)"}
+for _k, _v in STARTER_OVERRIDES.items():
+    OVERRIDE_META[("starter", _k)] = {
+        "value": _v, "expires": _EXP,
+        "source": "Alejandro correction Dec 16, 2026 11:38 PM ET: Cameron Johnson is a DEN starter, not bench"}
 
-def starter_role(player, starter_share):
+
+def _override(kind, table, player, today=None):
+    """Active override value or None. Expired entries (past the trade
+    deadline re-verification date) are ignored so a stale correction can
+    never outlive the roster it described."""
+    key = norm(player or "")
+    if key not in table:
+        return None
+    exp = OVERRIDE_META.get((kind, key), {}).get("expires")
+    if exp:
+        day = today or dt.datetime.now(ZoneInfo("America/New_York")).date()
+        if isinstance(day, str):
+            day = dt.date.fromisoformat(day)
+        if day > dt.date.fromisoformat(exp):
+            return None
+    return table[key]
+
+
+def team_override(player, today=None):
+    """Corrected internal team code for a traded player, or None."""
+    return _override("team", TEAM_OVERRIDES, player, today)
+
+
+def position_override(player, today=None):
+    return _override("position", POSITION_OVERRIDES, player, today)
+
+
+def override_meta(kind, player):
+    return OVERRIDE_META.get((kind, norm(player or "")))
+
+
+def starter_role(player, starter_share, today=None):
     """Effective starter flag + share. Returns (starter, effective_share,
     overridden). The historical share is kept by the caller for display;
     the effective share is what minutes-risk/F1 consumers read, so an
     overridden starter is never gated as bench minutes risk."""
-    key = str(player or "").strip().lower()
-    if key in STARTER_OVERRIDES:
-        st = bool(STARTER_OVERRIDES[key])
+    st = _override("starter", STARTER_OVERRIDES, player, today)
+    if st is not None:
+        st = bool(st)
         return st, (1.0 if st else 0.0), True
     return starter_share >= 0.6, starter_share, False
 
@@ -233,9 +328,10 @@ def weighted_proj(vals, starters, exp_starter, out_top2_games, extra=None):
 
 def position_blend(master_row, primary, player=None):
     """Minutes-weighted position shares from play-by-play estimates. Returns (primary, shares>=15%, hybrid?)."""
-    if player and str(player).strip().lower() in POSITION_OVERRIDES:
-        pos = POSITION_OVERRIDES[str(player).strip().lower()]
-        return pos, {pos: 1.0}, False
+    if player:
+        pos = position_override(player)   # before DvP: corrected role, not feed share
+        if pos:
+            return pos, {pos: 1.0}, False
     if master_row is None:
         return primary, {primary: 1.0}, False
     sh = {}
