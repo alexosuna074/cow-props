@@ -341,7 +341,7 @@ document.addEventListener('click', e => {
 
 /* ---- Ask tab: plain-English questions answered from the data in this app (no outside lookups, nothing invented) ---- */
 const ASK = {q: '', html: '', ai: '', err: '', busy: false};
-const ASK_TEAMS = {cleveland:'CLE','san antonio':'SA',denver:'DEN',portland:'POR',boston:'BOS','new york':'NY','los angeles':'LAL',miami:'MIA',milwaukee:'MIL',minnesota:'MIN',dallas:'DAL',houston:'HOU',phoenix:'PHX',sacramento:'SAC',utah:'UTAH',oklahoma:'OKC',chicago:'CHI',detroit:'DET',indiana:'IND',atlanta:'ATL',charlotte:'CHA',toronto:'TOR',orlando:'ORL',washington:'WSH',brooklyn:'BKN',philadelphia:'PHI','golden state':'GS','new orleans':'NO',memphis:'MEM',lakers:'LAL',knicks:'NY',warriors:'GS',celtics:'BOS',heat:'MIA',bucks:'MIL',wolves:'MIN',timberwolves:'MIN',nuggets:'DEN',spurs:'SA',cavs:'CLE',cavaliers:'CLE',blazers:'POR',sixers:'PHI','76ers':'PHI',hornets:'CHA',raptors:'TOR',magic:'ORL',hawks:'ATL',bulls:'CHI',pistons:'DET',pacers:'IND',nets:'BKN',wizards:'WSH',mavs:'DAL',mavericks:'DAL',rockets:'HOU',clippers:'LAC',grizzlies:'MEM',pelicans:'NO',suns:'PHX',kings:'SAC',jazz:'UTAH',thunder:'OKC',pistons:'DET',cavaliers:'CLE',spurs:'SA',trailblazers:'POR','trail blazers':'POR',wolves:'MIN',mavs:'DAL',sixers:'PHI',dubs:'GS',celts:'BOS',knickerbockers:'NY'};
+const ASK_TEAMS = {cleveland:'CLE','san antonio':'SA',denver:'DEN',portland:'POR',boston:'BOS','new york':'NY',miami:'MIA',milwaukee:'MIL',minnesota:'MIN',dallas:'DAL',houston:'HOU',phoenix:'PHX',sacramento:'SAC',utah:'UTAH',oklahoma:'OKC',chicago:'CHI',detroit:'DET',indiana:'IND',atlanta:'ATL',charlotte:'CHA',toronto:'TOR',orlando:'ORL',washington:'WSH',brooklyn:'BKN',philadelphia:'PHI','golden state':'GS','new orleans':'NO',memphis:'MEM',lakers:'LAL',knicks:'NY',warriors:'GS',celtics:'BOS',heat:'MIA',bucks:'MIL',wolves:'MIN',timberwolves:'MIN',nuggets:'DEN',spurs:'SA',cavs:'CLE',cavaliers:'CLE',blazers:'POR',sixers:'PHI','76ers':'PHI',hornets:'CHA',raptors:'TOR',magic:'ORL',hawks:'ATL',bulls:'CHI',pistons:'DET',pacers:'IND',nets:'BKN',wizards:'WSH',mavs:'DAL',mavericks:'DAL',rockets:'HOU',clippers:'LAC',grizzlies:'MEM',pelicans:'NO',suns:'PHX',kings:'SAC',jazz:'UTAH',thunder:'OKC',pistons:'DET',cavaliers:'CLE',spurs:'SA',trailblazers:'POR','trail blazers':'POR',wolves:'MIN',mavs:'DAL',sixers:'PHI',dubs:'GS',celts:'BOS',knickerbockers:'NY'};
 const ASK_STATS = [['pra',/\bpra\b|pts\+reb\+ast|points rebounds (and )?assists/],['pr',/\bpr\b|pts\+reb|points (and )?rebounds/],['pa',/\bpa\b|pts\+ast|points (and )?assists/],['ra',/\bra\b|reb\+ast|rebounds (and )?assists/],
  ['threes',/three|3s\b|3-?pt|3-pointer|triples|3pm/],['rebounds',/rebound|rebs?\b|\breb\b|boards/],['assists',/assist|\bast\b|dimes/],
  ['passing_yards',/passing yards|pass yards/],['passing_tds',/passing (td|touchdown)/],['passing_interceptions',/interception|\bint\b/],
@@ -354,7 +354,7 @@ function askFindPlayer(q){
   const pool=[...(L().ask_players||[])];
   const seen=new Set(pool.map(p=>askNorm(p.player)));
   effProps().forEach(p=>{if(!seen.has(askNorm(p.player)))pool.push({pid:p.pid,player:p.player,team:p.team,pos:p.pos,dates:p.dates,opps:p.opps,mins:p.mins,stats:{}});});
-  Object.entries(HIST().players||{}).forEach(([pid,hp])=>{if(hp&&hp.name&&!seen.has(askNorm(hp.name))){pool.push({pid,player:hp.name,team:hp.team,pos:hp.pos,dates:[],opps:[],mins:[],stats:{}});seen.add(askNorm(hp.name));}});
+  Object.entries(HIST().players||{}).forEach(([pid,hp])=>{if(hp&&(hp.player||hp.name)&&!seen.has(askNorm(hp.player||hp.name))){pool.push({pid,player:(hp.player||hp.name),team:hp.team,pos:hp.pos,dates:[],opps:[],mins:[],stats:{}});seen.add(askNorm(hp.player||hp.name));}});
   let best=null,bs=0;
   for(const p of pool){const f=askNorm(p.player),parts=f.split(' '),last=parts[parts.length-1];let sc=0;
     if(q.includes(f))sc=100;else if(last.length>=3&&new RegExp('\\b'+last+'\\b').test(q))sc=85;
@@ -376,6 +376,7 @@ function askVals(p,st){
 }
 function askAnswer(q0){
   const q=askNorm(q0).replace(/\b(how does|how did|what does|what did|show me|tell me|give me|against|versus|playing|play|do|does|did|perform|performs|history|stats|average|averages|in his|his|the|a|an)\b/g,' ').replace(/\s+/g,' ').trim(); if(!q)return '';
+  if(/\blos angeles\b/.test(q)&&!/lakers|clippers/.test(q))return `<div class="warn">Los Angeles could be the Lakers or the Clippers — say which team and I'll answer for that one.</div>`;
   const props=effProps(), st=(ASK_STATS.find(([,re])=>re.test(q))||[])[0];
   const nm=/last (\d+)/.exec(q), n=/season|all games|this year/.test(q)?99:(nm?+nm[1]:10);
   const split=/\bhome\b/.test(q)?'home':/\baway\b|\broad\b/.test(q)?'away':'all';
@@ -433,7 +434,7 @@ function askAnswer(q0){
   }
   if(/best|top|favorite|favourite|strongest|most|who|leader/.test(q)){
     const side=/under/.test(q)?'under':/over/.test(q)?'over':null;
-    const rows=props.filter(p=>(!side||p.side===side)&&(!st||p.stat===st)&&(!tm||p.team===tm||p.opp===tm)&&p.m[p.side].edge>0&&p.m[p.side].p>=0.5&&strictEligible(p)).sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,8);
+    const rows=props.filter(p=>(!side||p.side===side)&&(!st||p.stat===st)&&(!tm||p.team===tm||p.opp===tm)&&p.m[p.side].edge>0&&p.m[p.side].p>=0.5&&strictEligible(p)).sort((a,b)=>(b.cow?b.cow.score:b.score||0)-(a.cow?a.cow.score:a.score||0)).filter((p,i,arr)=>p.stat!=='threes'||arr.slice(0,i).filter(x=>x.stat==='threes').length<1).slice(0,8);
     if(rows.length)return `<div class="panel"><h2>Best ${side||'overs and unders'}${st?' · '+esc(st):''}${tm?' · '+esc(tm):''} today</h2>${rows.map(p=>`<div class="inj" data-open="${esc(p.id)}" style="cursor:pointer"><span class="s q">${p.side==='over'?'O':'U'}</span><div><b>${esc(p.player)}</b> ${num(p.line)} ${esc(p.label)} <span class="sub">${esc(p.team)} ${p.home?'vs':'@'} ${esc(p.opp)} · model ${Math.round(p.m[p.side].p*100)}% · ${fmtOdds(p.m[p.side].odds)}</span></div></div>`).join('')}</div>`;
     const stat=st||'points';
     const leaders=(L().ask_players||[]).filter(p=>!tm||p.team===tm).map(p=>{const v=askVals(p,stat);if(!v||v.length<5)return null;const l10=v.slice(-10);return{p,avg:l10.reduce((a,b)=>a+b,0)/l10.length,n:l10.length};}).filter(Boolean).sort((a,b)=>b.avg-a.avg).slice(0,8);
