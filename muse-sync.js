@@ -154,6 +154,11 @@
   D.meta = D.meta || {};
   D.meta.muse_sync = {generatedAt: B.generatedAt, slateDate: B.slateDate,
     note: 'NBA board is the Muse Space snapshot, synced verbatim'};
+  /* Keep the pipeline stamp: poll() compares version.json/data.js
+     against it, so an unchanged pipeline does not look "new" next to
+     the Muse generated time below and swap the board (with phantom
+     diff alerts) 1.5s after load. */
+  if (D.meta.generated) D.meta.pipeline_generated = D.meta.generated;
   /* Honest as-of: the board the visitor sees is the Muse pull time (ET). */
   var d = new Date(B.generatedAt);
   if (!isNaN(d)) {
