@@ -565,34 +565,47 @@ document.addEventListener('keydown', e => {
 
 /* ---------------------------------------------------------------- live refresh + alerts (only when served over http) */
 const toast = msg => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 6000); };
-const newsCount = () => Object.values(D.lg).reduce((a, l) => a + ((l.news || []).length), 0);
+let polling = false;                         // single-flight: interval + visibility + first-check must never overlap (a slow data.js fetch diffed twice = duplicate toasts, and an older fetch landing last would roll the board back)
 async function poll() {
-  if (location.protocol === 'file:') return;
+  if (polling || location.protocol === 'file:' || document.hidden) return;   // a background tab does not need fresh data until it is looked at again
+  polling = true;
   try {
-    if (document.hidden) return;             // a background tab does not need fresh data until it is looked at again
+    /* version.json/data.js carry the PIPELINE stamp. When muse-sync put
+       the Muse snapshot on the board it overwrote meta.generated with
+       the Muse pull time and kept the pipeline stamp aside; compare
+       against that, or every first poll looks like a new board. */
+    const pipeGen = D.meta.pipeline_generated || D.meta.generated;
     try {                                    // tiny check first (a few bytes); the 1 MB data file is only fetched when the version changed
       const v = await (await fetch('version.json?' + Date.now(), {cache: 'no-store'})).json();
-      if (v && v.generated && v.generated === D.meta.generated) return;
+      if (v && v.generated && v.generated === pipeGen) return;
     } catch (e) { /* no version.json (older host): fall through to the full file */ }
     const txt = await (await fetch('data.js', {cache: 'no-cache'})).text();      // no-cache = revalidate, so an unchanged file costs a 304
     const m = txt.match(/"generated":"([^"]+)"/);
-    if (!m || m[1] === D.meta.generated) return;
-    const before = newsCount(), oldLine = {};
-    Object.values(D.lg).forEach(l => (l.props || []).forEach(p => { oldLine[p.id] = p.line; }));
+    if (!m || m[1] === pipeGen) return;
     const nd = JSON.parse(txt.replace(/^window\.PROP_DATA\s*=\s*/, '').replace(/;\s*$/, ''));
+    /* Only same-source, same-slate leagues can produce genuine alerts,
+       toasts, or notifications. A Muse->pipeline switch (or slate roll)
+       swaps the board silently and re-baselines those leagues. */
+    const comp = Object.keys(nd.lg || {}).filter(lg => D.lg[lg] && alertComparable(D.meta, nd.meta, lg));
+    const newsIn = src => comp.reduce((a, lg) => a + (((src[lg] || {}).news || []).length), 0);
+    const before = newsIn(D.lg), oldLine = {};
+    comp.forEach(lg => (D.lg[lg].props || []).forEach(p => { oldLine[p.id] = p.line; }));
     try { const rt = await (await fetch('record.js', {cache: 'no-cache'})).text();
       window.RECORD = JSON.parse(rt.replace(/^window\.RECORD\s*=\s*/, '').replace(/;\s*$/, '')); } catch (e) { /* keep old record */ }
     if (window.COW) COW.apply(nd);   // fresh data gets Cow's ranking too, never the raw pipeline order
     const nAlerts = diffAlerts({meta: D.meta, lg: D.lg}, nd);
-    D.meta = nd.meta; D.lg = nd.lg; index(); render(); watchCheck();
+    const rebaseline = Object.keys(nd.lg || {}).filter(lg => !comp.includes(lg));
+    D.meta = nd.meta; D.lg = nd.lg; index(); render(); watchCheck(false, rebaseline);
+    if (!comp.length) return;                // pure source/slate switch: new baseline, nothing to announce
     if (nAlerts) toast(`${nAlerts} material change${nAlerts > 1 ? 's' : ''} — see the Alerts tab.`);
-    const moved = []; Object.values(D.lg).forEach(l => (l.props || []).forEach(p => { if (oldLine[p.id] != null && oldLine[p.id] !== p.line && (p.tier < 2 || (p.veto || []).some(w => /moved past/.test(w)))) moved.push(p); }));
+    const moved = []; comp.forEach(lg => (D.lg[lg].props || []).forEach(p => { if (oldLine[p.id] != null && oldLine[p.id] !== p.line && (p.tier < 2 || (p.veto || []).some(w => /moved past/.test(w)))) moved.push(p); }));
     const past = moved.filter(p => (p.veto || []).some(w => /moved past/.test(w)));
     if (past.length) toast(`Line moved past the trigger, demoted: ${past.slice(0, 3).map(p => `${p.player} ${num(oldLine[p.id])} → ${num(p.line)}`).join(', ')}${past.length > 3 ? '…' : ''}`);
-    const added = newsCount() - before;
+    const added = newsIn(D.lg) - before;
     toast(added > 0 ? `Updated — ${added} new injury/status change${added > 1 ? 's' : ''}. Re-check your legs.` : 'New lines loaded.');
     if (added > 0 && window.Notification && Notification.permission === 'granted') new Notification('Cow Props: late news', {body: `${added} new injury/status change(s) on today's slate`});
   } catch (e) { /* offline or mid-write: try again next cycle */ }
+  finally { polling = false; }
 }
 setInterval(poll, 300000);
 setTimeout(poll, 1500);                      // check once right after opening: a phone may have shown a cached copy of data.js
