@@ -413,9 +413,12 @@
      table per market, easiest (softest defense) to hardest. Ranking uses
      ONLY the board's defense-vs-position fields (p.allowed {rank,n,val,lg}:
      how much the opponent allows this stat to this position; rank n of n =
-     softest/easiest, rank 1 = toughest). No Cow score, side, projection or
-     verdict is read anywhere in this section, and both over/under prices
-     are shown so no side is implied. Every other column is a real board
+     softest/easiest, rank 1 = toughest). The default rank never reads Cow
+     score, side, projection or verdict. The Hit probability column (added
+     Dec 18 2026 at Alejandro's ask) shows the board model's real p for
+     BOTH sides (p.m.over.p / p.m.under.p) as extra info only — it does
+     not change the DvP rank, and both over/under prices are shown so no
+     side is implied. Every other column is a real board
      field (line, best over/under, vals, avg.l3/season, seen/move) or an
      em dash when the board does not carry it — nothing is invented. */
   var NBA_STATS = ['points', 'rebounds', 'assists', 'threes', 'pa', 'pr', 'pra', 'ra'];
@@ -532,6 +535,33 @@
       (pct >= 0 ? '+' : '') + pct.toFixed(0) + '%</span>' +
       '<span class="v4cs-sub2">L3 ' + (+a.l3).toFixed(1) + ' vs szn ' + (+a.season).toFixed(1) + '</span>';
   }
+  function muProb(p) {
+    /* Real board model probability per side; null when absent/invalid,
+       never invented or derived from price. */
+    var one = function (side) {
+      var v = p && p.m && p.m[side] && p.m[side].p;
+      return (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 1) ? v : null;
+    };
+    var over = one('over'), under = one('under');
+    var best = over == null ? under : under == null ? over : Math.max(over, under);
+    return {over: over, under: under, best: best,
+      bestSide: best == null ? null : (under != null && under === best && (over == null || under > over) ? 'under' : 'over')};
+  }
+  function muProbHtml(p) {
+    var pr = muProb(p);
+    if (pr.over == null && pr.under == null) return '<span class="v4cs-dim">—</span>';
+    var cell = function (label, v, side) {
+      return '<span class="v4cs-prob-side' + (pr.bestSide === side ? ' best' : '') + '">' +
+        '<i>' + label + '</i><b>' + (v == null ? '—' : Math.round(v * 100) + '%') + '</b></span>';
+    };
+    var bar = pr.over == null ? '' :
+      '<span class="v4cs-probbar" title="Over probability share"><i style="width:' +
+      Math.round(pr.over * 100) + '%"></i></span>';
+    return '<span class="v4cs-prob" title="Model probability of hitting: Over ' +
+      (pr.over == null ? 'unavailable' : Math.round(pr.over * 100) + '%') + ', Under ' +
+      (pr.under == null ? 'unavailable' : Math.round(pr.under * 100) + '%') + '">' +
+      cell('O', pr.over, 'over') + cell('U', pr.under, 'under') + '</span>' + bar;
+  }
   function muRow(p, i) {
     var a = p.allowed, q = muPctile(p), tier = muTier(p);
     var over = p.best && p.best.over, under = p.best && p.best.under;
@@ -549,6 +579,7 @@
         '<span class="v4cs-sub2">O ' + (over && over[0] != null ? ODDS(over[0]) : '—') +
           ' · U ' + (under && under[0] != null ? ODDS(under[0]) : '—') + '</span>' +
         (move ? '<span class="v4cs-move">' + E(move) + '</span>' : '') + '</td>' +
+      '<td class="v4cs-probcell">' + muProbHtml(p) + '</td>' +
       '<td class="v4cs-l10">' + muDots(p) + '</td>' +
       '<td class="v4cs-grade"><span class="v4cs-pill ' + tier + '">' + muGrade(p) + '</span>' +
         '<span class="v4cs-rank">' + a.rank + '/' + a.n + ' vs ' + E(p.opp) + '</span>' +
@@ -570,7 +601,8 @@
       'Every market below is one table ranked by defense-vs-position allowed alone: how much ' +
       'the opponent allows this stat to this position. <b>Rank 30/30 is the softest (easiest) ' +
       'defense, rank 1/30 the toughest</b> (32/32 and 1/32 in the NFL). No Cow score, side, ' +
-      'projection or verdict is used, and nothing here is a recommendation.</div>';
+      'projection or verdict sets the rank, and nothing here is a recommendation. ' +
+      '<b>Hit probability</b> is the model chance for each side (O = over, U = under) — extra info, not the ranking.</div>';
     if (S.lg === 'ucl' || !D.lg[S.lg]) {
       return head + '<div class="empty">No defense-vs-position prop data for this league on the board. ' +
         'Switch to NBA or NFL for matchup rankings.</div>';
@@ -584,11 +616,20 @@
     if (!V4.mstat || order.indexOf(V4.mstat) < 0) V4.mstat = order[0];
     var stat = V4.mstat;
     var hardestFirst = V4.msort === 'hard';
+    var probSort = V4.msort === 'prob';
     var pools = {};
     order.forEach(function (s) { pools[s] = muPool(l, s, hardestFirst); });
     var pool = pools[stat];
     var q = String(V4.mq || '').trim().toLowerCase();
-    var rows = pool.rows.filter(function (p) {
+    var ordered = probSort ? pool.rows.slice().sort(function (a, b) {
+      var pa = muProb(a).best, pb = muProb(b).best;
+      if (pa == null && pb == null) return 0;
+      if (pa == null) return 1;
+      if (pb == null) return -1;
+      return (pb - pa) || (b.allowed.rank - a.allowed.rank) ||
+        String(a.player).localeCompare(String(b.player));
+    }) : pool.rows;
+    var rows = ordered.filter(function (p) {
       if (!q) return true;
       return (p.player + ' ' + p.team + ' ' + p.opp + ' ' + (p.pos || '')).toLowerCase().indexOf(q) >= 0;
     });
@@ -599,14 +640,15 @@
     }).join('') + '</div>';
     var controls = '<div class="v4cs-controls">' +
       '<div class="v4cs-sort" role="group" aria-label="Sort order">' +
-        '<button type="button" class="' + (!hardestFirst ? 'on' : '') + '" data-v4msort="easy">Easiest</button>' +
-        '<button type="button" class="' + (hardestFirst ? 'on' : '') + '" data-v4msort="hard">Hardest</button></div>' +
+        '<button type="button" class="' + (V4.msort === 'easy' || !V4.msort ? 'on' : '') + '" data-v4msort="easy">Easiest</button>' +
+        '<button type="button" class="' + (hardestFirst ? 'on' : '') + '" data-v4msort="hard">Hardest</button>' +
+        '<button type="button" class="' + (probSort ? 'on' : '') + '" data-v4msort="prob">Hit prob</button></div>' +
       '<label class="v4cs-search"><span class="v4cs-sr">Filter players</span>' +
         '<input type="search" data-v4mq placeholder="Filter player, team, opp, pos…" value="' + E(V4.mq || '') + '" autocomplete="off"></label>' +
       '</div>';
     var summary = '<div class="v4cs-summary"><b>' + E(STAT_SHORT[stat] || present[stat]) + '</b> · ' +
       rows.length + (q ? ' of ' + pool.rows.length : '') + ' players · ' +
-      (hardestFirst ? 'hardest → easiest' : 'easiest → hardest') +
+      (probSort ? 'highest best-side hit probability first (DvP rank unchanged)' : hardestFirst ? 'hardest → easiest' : 'easiest → hardest') +
       (pool.missing ? ' · ' + pool.missing + ' without DvP data, not ranked' : '') + '</div>';
     if (!pool.rows.length) {
       return head + tabs + controls + summary +
@@ -615,19 +657,19 @@
     var body = '', lastTier = null;
     rows.forEach(function (p, i) {
       var tier = muTier(p);
-      if (tier !== lastTier) {
+      if (!probSort && tier !== lastTier) {
         lastTier = tier;
         var label = tier === 'easy' ? 'Easiest — softest defenses for ' + (STAT_SHORT[stat] || present[stat]) + ' at the position'
           : tier === 'hard' ? 'Hardest — toughest defenses for ' + (STAT_SHORT[stat] || present[stat]) + ' at the position'
           : 'Middle of the pack';
-        body += '<tr class="v4cs-sect ' + tier + '"><td colspan="7">' + E(label) + '</td></tr>';
+        body += '<tr class="v4cs-sect ' + tier + '"><td colspan="8">' + E(label) + '</td></tr>';
       }
       body += muRow(p, i);
     });
     var table = rows.length
       ? '<div class="v4cs-scroll"><table class="v4cs-table"><thead><tr>' +
         '<th class="v4cs-num">#</th><th>Player</th><th>Line · O/U</th>' +
-        '<th>L10 over line</th><th>Matchup grade</th><th>Opp allows</th><th>Trend L3</th>' +
+        '<th>Hit probability</th><th>L10 over line</th><th>Matchup grade</th><th>Opp allows</th><th>Trend L3</th>' +
         '</tr></thead><tbody>' + body + '</tbody></table></div>'
       : '<div class="empty">No players match “' + E(V4.mq) + '” in this market.</div>';
     return head + tabs + controls + summary + table +
@@ -635,14 +677,17 @@
       'Grade is the DvP rank percentile only — A+ top ~7% softest, F bottom ~23% toughest. ' +
       '“Opp allows” is the opponent’s per-game allowed to the position vs the league average for that position. ' +
       'L10 dots are the last 10 game values vs the posted line (green cleared it, red stayed under, yellow push) — ' +
-      'they describe the line, they do not pick a side. Trend is last-3 average vs season average. ' +
+      'they describe the line, they do not pick a side. Hit probability is the board model\'s chance each side ' +
+      'hits (O = over the line, U = under it; the brighter side is the higher model chance; a push chance can ' +
+      'make the two sum under 100%). It is an estimate, not a guarantee, and it does not set the DvP rank — ' +
+      'use the Hit prob sort only to reorder the view. Trend is last-3 average vs season average. ' +
       'Missing board fields show as —. Tap a player for his full card; a soft matchup alone does not make a leg ' +
       'playable — role, minutes, injuries, trend and price still decide that in Cow picks.</p>';
   }
   /* Test hook: lets test-matchups.js validate ranking/dedupe against the
      real board without scraping the rendered table. */
   if (typeof window !== 'undefined')
-    window.COW_V4_MATCHUPS = {pool: muPool, grade: muGrade, tier: muTier, html: matchupsHtml};
+    window.COW_V4_MATCHUPS = {pool: muPool, grade: muGrade, tier: muTier, prob: muProb, html: matchupsHtml};
 
   /* ---------- share slip ---------- */
   function slipText() {
@@ -807,7 +852,7 @@
     var stat = t.closest('[data-v4stat]');
     if (stat) { V4.mstat = stat.getAttribute('data-v4stat'); render(); return; }
     var msort = t.closest('[data-v4msort]');
-    if (msort) { V4.msort = msort.getAttribute('data-v4msort') === 'hard' ? 'hard' : 'easy'; render(); return; }
+    if (msort) { var mv = msort.getAttribute('data-v4msort'); V4.msort = (mv === 'hard' || mv === 'prob') ? mv : 'easy'; render(); return; }
     var arrow = t.closest('[data-v4slide]');
     if (arrow) {
       var track = $1('#v4slide');
