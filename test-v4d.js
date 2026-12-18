@@ -14,8 +14,8 @@ const check = (name, ok) => { if (!ok) errors++; console.log((ok ? 'PASS ' : 'FA
 /* ---- static: index cache-bust, CSS chrome ---- */
 const index = fs.readFileSync('index.html', 'utf8');
 const css = fs.readFileSync('cow-v4.css', 'utf8');
-check('index cache-busted to v4e', index.includes('cow-v4.css?v=20261218v4e') &&
-  index.includes('cow-v4.js?v=20261218v4e') && !index.includes('v4d'));
+check('index cache-busted to v4f', index.includes('cow-v4.css?v=20261218v4f') &&
+  index.includes('cow-v4.js?v=20261218v4f') && !index.includes('v4d'));
 check('old 8-tab top nav hidden', /#nav\{display:none!important\}/.test(css));
 check('bottom nav exactly 5 columns + safe-area',
   css.includes('grid-template-columns:repeat(5,1fr)') &&
@@ -134,5 +134,5 @@ if (stat) {
     filtered >= 1 && filtered <= picks);
 }
 
-console.log(errors ? '\n' + errors + ' v4e parity errors' : '\nAll v4e parity checks pass');
+console.log(errors ? '\n' + errors + ' v4f parity errors' : '\nAll v4f parity checks pass');
 process.exit(errors ? 1 : 0);
