@@ -4,8 +4,28 @@
    spread/total verdict flips. Seeded from the shipped snapshot (news +
    steam already in data.js), then diffed on every live refresh in
    app.js poll(). Deduped by id; per-visitor seen state in localStorage.
-   Honest empty state when nothing material has changed. */
-const ALERTS_KEY = 'cow_alerts_v1', SEEN_KEY = 'cow_alerts_seen_v1';
+   Honest empty state when nothing material has changed.
+   Phantom guard: an alert is only genuine for the SAME slate from the
+   SAME source. The NBA board can be the Muse snapshot (muse-sync.js)
+   while poll() fetches the pipeline data.js; diffing those two sources
+   (or two slates) manufactures line/pick/verdict "changes" that never
+   happened, so such leagues are re-baselined silently instead. Seeded
+   snapshot items are likewise baseline (marked seen) on first load and
+   whenever the source/slate stamp changes since the last seed. */
+const ALERTS_KEY = 'cow_alerts_v1', SEEN_KEY = 'cow_alerts_seen_v1', BASELINE_KEY = 'cow_alerts_baseline_v1';
+/* Board identity per league: NBA is 'muse' only when muse-sync applied
+   its snapshot (meta.muse_sync); everything else is the pipeline. */
+const boardStamp = (meta, lg) => {
+  meta = meta || {};
+  const src = lg === 'nba' && meta.muse_sync ? 'muse' : 'pipeline';
+  const slate = meta[lg + '_slate_date'] || (src === 'muse' ? meta.muse_sync.slateDate : '') || '';
+  return src + '|' + slate;
+};
+/* Comparable = same source and (where both are known) same slate. */
+const alertComparable = (oldMeta, newMeta, lg) => {
+  const a = boardStamp(oldMeta, lg).split('|'), b = boardStamp(newMeta, lg).split('|');
+  return a[0] === b[0] && (!a[1] || !b[1] || a[1] === b[1]);
+};
 const alertStore = () => readStored(ALERTS_KEY, v => Array.isArray(v), []);
 const seenStore = () => readStored(SEEN_KEY, v => Array.isArray(v), []);
 function saveAlerts(list) { LS.set(ALERTS_KEY, JSON.stringify(list.slice(0, 120))); }
@@ -19,6 +39,10 @@ function addAlerts(entries) {
 const alertId = parts => parts.join('|').toLowerCase().replace(/[^a-z0-9|]+/g, '-');
 function seedAlerts() {
   const out = [];
+  /* First load, source switch, or slate roll since the last seed: the
+     snapshot is the new baseline, not "changes since you last looked". */
+  const stamps = readStored(BASELINE_KEY, v => v && typeof v === 'object' && !Array.isArray(v), {});
+  const reset = new Set(Object.keys(D.lg || {}).filter(lg => stamps[lg] !== boardStamp(D.meta, lg)));
   for (const [lg, l] of Object.entries(D.lg || {})) {
     const teams = new Set(slateTeams(l));
     (l.news || []).filter(n => teams.has(n.team)).slice(-30).forEach(n => out.push({
@@ -35,10 +59,21 @@ function seedAlerts() {
       leg: p.id }));
   }
   addAlerts(out);
+  if (reset.size) {
+    const seen = new Set(seenStore());
+    out.filter(a => reset.has(a.lg)).forEach(a => seen.add(a.id));
+    LS.set(SEEN_KEY, JSON.stringify([...seen]));
+  }
+  Object.keys(D.lg || {}).forEach(lg => { stamps[lg] = boardStamp(D.meta, lg); });
+  LS.set(BASELINE_KEY, JSON.stringify(stamps));
 }
 function diffAlerts(oldD, newD) {
   const out = [], now = Date.now();
   for (const lg of Object.keys(newD.lg || {})) {
+    /* No prior board for this league (first load), a source switch
+       (Muse snapshot <-> pipeline), or a slate roll: re-baseline
+       silently, never alert on the seam. */
+    if (!(oldD.lg || {})[lg] || !alertComparable(oldD.meta, newD.meta, lg)) continue;
     const o = (oldD.lg || {})[lg] || {}, n = newD.lg[lg];
     const oldNews = new Set((o.news || []).map(x => alertId([x.team, x.name, x.from, x.to, Math.round(x.ts || 0)])));
     (n.news || []).filter(x => !oldNews.has(alertId([x.team, x.name, x.from, x.to, Math.round(x.ts || 0)])))
