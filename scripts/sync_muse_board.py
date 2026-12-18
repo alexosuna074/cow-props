@@ -35,6 +35,19 @@ def main():
     if not o:
         sys.exit("no board found in input")
     b = json.loads(o["board"])
+    # Honest-freshness guard (Dec 18, 2026): if refreshboard failed and
+    # getboard returned an old stored board, syncing it would push a stale
+    # snapshot and bump version.json, masking the staleness. Refuse boards
+    # older than 60 minutes so the failure surfaces instead. Override only
+    # deliberately: COW_ALLOW_STALE_SYNC=1.
+    import os
+    from datetime import datetime, timezone
+    gen = datetime.fromisoformat(b["generatedAt"].replace("Z", "+00:00"))
+    age_min = (datetime.now(timezone.utc) - gen).total_seconds() / 60
+    if age_min > 60 and os.environ.get("COW_ALLOW_STALE_SYNC") != "1":
+        sys.exit(f"refusing to sync stale Muse board: generatedAt "
+                 f"{b['generatedAt']} is {age_min:.0f} min old; refresh the "
+                 f"Muse board first (or COW_ALLOW_STALE_SYNC=1 to force)")
     snap = {k: b[k] for k in ("scope", "games", "props", "injuries",
             "pos_grid", "slateDate", "generatedAt") if k in b}
     out = ("/* Muse Space board snapshot — single source of truth, synced by "
