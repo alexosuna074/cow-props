@@ -35,8 +35,10 @@
      (Harden SG, Collins C, Cameron Johnson DEN starter not bench).
      A team override is APPLIED only when the new team is in tonight's
      game (then team/opp/home flip before DvP/history); trade-pending
-     (e.g. Mitchell still CLE on the Dec 18 board, override MIA) is
-     annotated pending and team/opp are left uncorrupted. */
+     (e.g. Rui still LAC on the Dec 16 board, override DEN) is
+     annotated pending and team/opp are left uncorrupted.
+     Donovan Mitchell has NO override: Alejandro corrected Dec 18, 2026
+     1:27 AM ET he is not going to Miami; board lists CLE. */
   var OVERRIDE_EXPIRES = '2027-02-11';
   var TEAM_OVERRIDES = {
     'aaron gordon': 'LAC', 'zeke nnaji': 'LAC', 'rui hachimura': 'DEN',
@@ -44,7 +46,7 @@
     'julius randle': 'BKN', 'naz reid': 'CHA', 'tyler herro': 'MIL',
     'bobby portis': 'MIA', 'mikal bridges': 'NY', 'michael porter': 'NO',
     'bones hyland': 'MIN', 'lamelo ball': 'MIN', 'anthony davis': 'WSH',
-    'donovan mitchell': 'MIA', 'caleb martin': 'DAL', 'james harden': 'CLE',
+    'caleb martin': 'DAL', 'james harden': 'CLE',
     'ja morant': 'POR', 'demar derozan': 'DEN', 'cameron johnson': 'DEN',
     'lebron james': 'PHI', 'jaylen brown': 'PHI', 'dean wade': 'PHI',
     'kelly oubre': 'IND', 'ivica zubac': 'IND'
