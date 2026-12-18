@@ -743,6 +743,7 @@ def merge_record(shipped, fresh):
              or any((fe.get(k) or {}).get("n", 0) >= (se.get(k) or {}).get("n", 0)
                     and (fe.get(k) or {}).get("w", 0) != (se.get(k) or {}).get("w", 0)
                     for k in ("picks", "card_picks", "full_pass", "model")))
+             or (fresh.get("clv_tab") or {}).get("definition") != (shipped.get("clv_tab") or {}).get("definition"))
     if not newer:
         return None
     merged = dict(shipped)
@@ -774,6 +775,13 @@ def merge_record(shipped, fresh):
     recent.update({r.get("id"): r for r in fresh.get("recent") or []})
     merged["recent"] = sorted(recent.values(), key=lambda r: str(r.get("graded_at") or ""))[-40:]
     merged["actuals"] = {**(shipped.get("actuals") or {}), **(fresh.get("actuals") or {})}
+    # Derived panels from the fresh log publish even when headline counts
+    # are unchanged (CLV definition/window, grades, tracker): keeping the
+    # shipped copies would silently swallow definition changes.
+    for _k in ("clv_tab", "clv", "grades", "weekly", "weekly_report", "tracker",
+               "calibration", "grade_errors", "by_rank"):
+        if fresh.get(_k) is not None:
+            merged[_k] = fresh[_k]
     merged["generated"] = fresh.get("generated") or shipped.get("generated")
     merged["merged_from_log_rows"] = fresh.get("total_logged")
     return merged
