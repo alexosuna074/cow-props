@@ -18,7 +18,7 @@
 (function () {
   'use strict';
   if (typeof S === 'undefined' || typeof render !== 'function') return;
-  var V4 = {matchups: false, mstat: null, msort: 'easy', mq: '', pstat: 'all'};
+  var V4 = {matchups: false, mstat: null, msort: 'easy', mq: '', pstat: 'all', pfilter: 'all'};
   var $1 = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var E = function (x) { return typeof esc === 'function' ? esc(x) : String(x == null ? '' : x); };
@@ -135,6 +135,19 @@
     }
     var q = $1('#q');
     if (q) q.placeholder = 'Search player…';
+    /* v4e minimal top bar: league pill + COW PROPS + yellow Slip in ONE
+       row. Move the real #lgseg node (renderChrome only rewrites its
+       innerHTML) into row 1; search/fresh/more collapse via CSS. */
+    try {
+      var row1 = $1('.top-row1'), seg = $1('#lgseg'), brand = $1('.brand span');
+      if (brand) brand.textContent = 'COW PROPS';
+      if (row1 && seg && seg.parentNode !== row1) {
+        var actions = $1('.top-actions', row1);
+        if (actions && row1.insertBefore) row1.insertBefore(seg, actions);
+        else if (row1.appendChild) row1.appendChild(seg);
+      }
+      if (document.body && document.body.classList) document.body.classList.add('v4e');
+    } catch (e) { /* header stays usable unmoved */ }
     updateNav();
   }
   function updateNav() {
@@ -175,32 +188,44 @@
       (pk.n < 50 ? ' · small sample (' + pk.n + ' graded)' : '') +
       '.' + E(presented) + ' Tap for Record.</span></button>';
   }
-  function slideHtml() {
+  function miniGraph(p) {
+    var vals = (p.vals || []).slice(-10);
+    if (!vals.length || p.line == null) return '';
+    var max = Math.max.apply(null, vals.map(function (v) { return Math.abs(+v); }).concat([Math.abs(+p.line), 1]));
+    return '<div class="v4graph" aria-label="Last 10 game values vs line">' + vals.map(function (v) {
+      var hit = +v === +p.line ? 'push' : (p.side === 'over' ? +v > +p.line : +v < +p.line) ? 'hit' : 'miss';
+      var h = Math.max(12, Math.round(Math.abs(+v) / max * 100));
+      return '<i class="' + hit + '" style="height:' + h + '%" title="' + E(v) + '"></i>';
+    }).join('') + '</div>';
+  }
+  function slideHtml(list) {
     var l = L();
     var ids = (l.picks && l.picks.length) ? l.picks
       : (l.cow_watch || []).map(function (w) { return w.id; });
-    var picks = ids.map(function (id) { return P(id); }).filter(Boolean).slice(0, 8);
+    var picks = (list && list.length ? list : ids.map(function (id) { return P(id); }).filter(Boolean)).slice(0, 8);
     if (!picks.length) return '';
     var cards = picks.map(function (p, i) {
       var m = (p.m || {})[p.side] || {};
       return '<article class="v4pick" data-open="' + E(p.id) + '">' +
+        '<span class="v4rankbadge">#' + (i + 1) + '</span>' +
         '<div class="v4pick-top"><div class="v4pick-pic">' +
           pic(p, 'v4slide-img', 'v4slide-ini') + injBadge(p) + '</div>' +
         '<div class="v4pick-main"><div class="v4pick-rank">COW PICK #' + (i + 1) +
           (p.cow && p.cow.score != null ? ' · SCORE ' + E(p.cow.score) : p.score != null ? ' · SCORE ' + E(p.score) : '') + '</div>' +
         '<div class="v4pick-name">' + E(p.player) + '</div>' +
-        '<div class="v4pick-line ' + E(p.side) + '">' + (p.side === 'over' ? 'Over' : 'Under') + ' ' +
-          N(p.line) + ' ' + E(p.label) + '</div></div></div>' +
+        '<span class="v4linechip ' + E(p.side) + '">' + (p.side === 'over' ? 'Over' : 'Under') + ' ' +
+          N(p.line) + ' ' + E(p.label) + ' · ' + ODDS(m.odds) + '</span></div></div>' +
         '<div class="v4pick-meta">' + E(p.team) + (p.home ? ' vs ' : ' @ ') + E(p.opp) +
-          ' · ' + E(p.pos || '') + ' · best ' + ODDS(m.odds) +
-          (p.best && p.best[p.side] ? ' · ' + E(p.best[p.side][1]) : '') + '</div>' +
+          ' · ' + E(p.pos || '') +
+          (p.best && p.best[p.side] ? ' · best ' + E(p.best[p.side][1]) : '') + '</div>' +
+        '<div class="v4pick-dots">' + sideDots(p) + '</div>' + miniGraph(p) +
         chips(p) +
         '<div class="v4pick-foot"><div class="v4pick-model">' +
           (m.p != null ? Math.round(m.p * 100) + '%' : '–') + '<small>model chance</small></div>' +
         '<button type="button" class="v4add" data-slip="' + E(p.id) + '">＋ Add to slip</button></div>' +
         '</article>';
     }).join('');
-    return '<div class="v4slide-wrap"><div class="v4slide-head"><h2>Cow picks</h2>' +
+    return '<div class="v4slide-wrap"><div class="v4slide-head"><h2>Top picks</h2>' +
       '<span class="sub">swipe · tap a card for why</span>' +
       '<div class="v4arrows"><button type="button" data-v4slide="-1" aria-label="Previous pick">‹</button>' +
       '<button type="button" data-v4slide="1" aria-label="Next pick">›</button></div></div>' +
@@ -298,8 +323,15 @@
             '<span>' + counts[st] + '</span></button>';
         }).join('') + '</div>'
       : '';
-    var shown = V4.pstat === 'all' ? picks
-      : picks.filter(function (p) { return p.stat === V4.pstat; });
+    var shown = picks.filter(function (p) {
+      return (V4.pstat === 'all' || p.stat === V4.pstat) &&
+        (V4.pfilter === 'all' || p.side === V4.pfilter);
+    });
+    var pills = '<div class="v4pills" role="group" aria-label="Side filter">' +
+      [['all', 'All sides'], ['over', 'Overs'], ['under', 'Unders']].map(function (f) {
+        return '<button type="button" class="v4pill' + (V4.pfilter === f[0] ? ' on' : '') +
+          '" data-v4pfilter="' + f[0] + '">' + f[1] + '</button>';
+      }).join('') + '</div>';
     var rows = shown.length
       ? '<div class="v4rows">' + shown.map(function (p) {
           return pickRow(p, picks.indexOf(p));
@@ -326,12 +358,12 @@
     var more = '<div class="v4more2" aria-label="More sections">' + MORE.map(function (mm) {
       return '<button type="button" data-view="' + mm[0] + '">' + mm[1] + '</button>';
     }).join('') + '</div>';
-    return '<div class="v4front-head"><h1>Cow picks</h1><span class="v4front-sub">' +
+    return '<div class="v4front-head"><h1>COW\'S PICKS</h1><span class="v4front-sub">' +
         E(slate) + (slate && up.length ? ' · ' : '') +
         (up.length ? up.length + ' games' : '') +
         (f.watchOnly && picks.length ? ' · watch list, nothing clears the bar' : '') +
-        ' · tap a row for why</span></div>' +
-      alerts + recordStrip() + slideHtml() + tabs + rows + watch + starters + more +
+        '</span></div>' +
+      recordStrip() + tabs + pills + slideHtml(shown) + alerts + rows + watch + starters + more +
       '<p class="sub v4front-foot">Ranked Cow\'s way: role/minutes, injury impact, matchup as a flag, ' +
       'trend/floor, hit rate, projection gap. Grade pill = DvP rank only. ' +
       'Singles and cards live in Cow Cards; every market is in Full board / Matchups.</p>';
@@ -533,7 +565,7 @@
       '<td class="v4cs-trendcell">' + muTrend(p) + '</td></tr>';
   }
   function matchupsHtml() {
-    var head = '<h1>Matchups <span class="v4cs-title-sub">cheat sheet</span></h1>' +
+    var head = '<div class="v4front-head"><h1>MATCHUPS</h1><span class="v4cs-title-sub">cheat sheet</span></div>' +
       '<div class="v4mu-note"><b>Ranked on stats only — not Cow picks.</b> ' +
       'Every market below is one table ranked by defense-vs-position allowed alone: how much ' +
       'the opponent allows this stat to this position. <b>Rank 30/30 is the softest (easiest) ' +
@@ -567,8 +599,8 @@
     }).join('') + '</div>';
     var controls = '<div class="v4cs-controls">' +
       '<div class="v4cs-sort" role="group" aria-label="Sort order">' +
-        '<button type="button" class="' + (!hardestFirst ? 'on' : '') + '" data-v4msort="easy">Easiest first</button>' +
-        '<button type="button" class="' + (hardestFirst ? 'on' : '') + '" data-v4msort="hard">Hardest first</button></div>' +
+        '<button type="button" class="' + (!hardestFirst ? 'on' : '') + '" data-v4msort="easy">Easiest</button>' +
+        '<button type="button" class="' + (hardestFirst ? 'on' : '') + '" data-v4msort="hard">Hardest</button></div>' +
       '<label class="v4cs-search"><span class="v4cs-sr">Filter players</span>' +
         '<input type="search" data-v4mq placeholder="Filter player, team, opp, pos…" value="' + E(V4.mq || '') + '" autocomplete="off"></label>' +
       '</div>';
@@ -770,6 +802,8 @@
     }
     var pstat = t.closest('[data-v4pstat]');
     if (pstat) { V4.pstat = pstat.getAttribute('data-v4pstat') || 'all'; render(); return; }
+    var pfilter = t.closest('[data-v4pfilter]');
+    if (pfilter) { V4.pfilter = pfilter.getAttribute('data-v4pfilter') || 'all'; render(); return; }
     var stat = t.closest('[data-v4stat]');
     if (stat) { V4.mstat = stat.getAttribute('data-v4stat'); render(); return; }
     var msort = t.closest('[data-v4msort]');
