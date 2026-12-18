@@ -704,7 +704,10 @@ def _record_needs_merge(shipped, fresh):
         if k == "picks" and se.get("picks_def") != fe.get("picks_def"):
             continue  # definition changed (rank<=8): smaller n is correct
         s, f = se.get(k) or {}, fe.get(k) or {}
-        if s.get("n", 0) > f.get("n", 0) or s.get("w", 0) > f.get("w", 0):
+        # Only a shipped aggregate with MORE legs needs merge protection.
+        # Same-n wins moving is a correction (pick-line regrade) and a
+        # fresh record with new fields (CLV definition) must publish.
+        if s.get("n", 0) > f.get("n", 0):
             return True
     return False
 
