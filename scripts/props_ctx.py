@@ -45,8 +45,9 @@ TEAM_OVERRIDES = {
     "bones hyland": "MIN",           # board Dec 18: MIN
     "lamelo ball": "MIN",            # board Dec 18: MIN
     "anthony davis": "WSH",          # board Dec 18: WSH (WAS external)
-    "donovan mitchell": "MIA",       # NOTE: board Dec 18 still lists CLE;
-                                     # applied only once MIA is his game team
+    # Donovan Mitchell: NO override -- Alejandro corrected Dec 18, 2026
+    # 1:27 AM ET "Donovan Mitchell not going to Miami"; board Dec 16+18
+    # and KB cleveland-cavaliers.md all list CLE. He stays Cleveland.
     "caleb martin": "DAL",           # data.js Dec 16: DAL
     "james harden": "CLE",           # board Dec 18: CLE
     "ja morant": "POR",
