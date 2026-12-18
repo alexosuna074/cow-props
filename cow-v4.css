@@ -364,3 +364,82 @@ h2{font-size:16px}
   .v4row-model{font-size:10.5px}
   .cards{grid-template-columns:1fr!important}
 }
+
+/* ==== v4e visual parity (Dec 18 2:58 AM ET: "Website doesn't look like
+   that") ==== Root cause: v4d was still the OLD header (brand row +
+   league/search row + freshness line + more-links row, ~140px before
+   content) and it SHRANK the slide cards (58px pic, 16.5px name).
+   Draft/Muse target: ONE minimal top bar (league pill, COW PROPS,
+   yellow Slip), COW'S PICKS, record strip, market tabs + filter pills,
+   BIG swipeable pick cards, compact rows, 5-tab bottom nav.
+   cow-v4.js buildChrome moves #lgseg into row 1; CSS below collapses
+   everything else. First fold on phone = record + big card. */
+.topbar{position:sticky;top:0;z-index:60}
+.top-in{max-width:760px!important;margin:0 auto;padding:8px 12px!important;display:block!important}
+.top-row1{display:flex!important;align-items:center;gap:8px;flex-wrap:nowrap!important;min-width:0}
+.top-row1 .brand{font-size:17px;font-weight:900;letter-spacing:.06em;flex:none;min-width:0}
+.top-row1 .brand span{white-space:nowrap}
+.top-row1 #lgseg{margin-left:auto;flex:none}
+.top-row1 .seg button{min-height:34px!important;padding:5px 11px!important;font-size:12px}
+.top-actions{flex:none;display:flex;align-items:center}
+.top-in .slipbtn{min-height:38px!important;padding:7px 16px!important;border-radius:99px!important;font-size:14px;font-weight:900}
+.top-row2{display:none!important} /* seg moved to row 1; search lives in Players */
+.fresh{display:none!important} /* freshness is in record strip / footer */
+.v4more{display:none!important} /* secondary links: v4more2 under rows on Picks */
+main{max-width:760px!important;padding:12px 12px calc(100px + env(safe-area-inset-bottom))!important}
+footer{max-width:760px;margin:0 auto}
+.v4front-head{align-items:center;margin:2px 0 8px}
+.v4front-head h1{font-size:26px!important;font-weight:900;letter-spacing:.04em;margin:0}
+.v4front-sub{font-size:12px;color:var(--muted)}
+.v4record{margin:0 0 10px;padding:10px 14px;border-radius:14px}
+.v4ptabs{margin:0 0 6px}
+.v4pills{display:flex;gap:7px;margin:0 0 10px;overflow-x:auto;scrollbar-width:none}
+.v4pills::-webkit-scrollbar{display:none}
+.v4pill{flex:none;min-height:36px;padding:7px 14px;border-radius:99px;border:1px solid #0f3d73;background:#04070f;color:var(--muted);font-size:13px;font-weight:800}
+.v4pill.on{background:var(--v4neon);color:#000;border-color:var(--v4neon);box-shadow:0 0 12px #00cfff66}
+/* BIG swipeable pick cards (undo v4d shrink) */
+.v4slide-wrap{margin:0 0 6px}
+.v4slide-head h2{font-size:16px;font-weight:900;letter-spacing:.03em}
+.v4slide{gap:12px;padding:4px 2px 10px}
+.v4pick{flex:0 0 min(340px,88vw)!important;border-radius:24px!important;padding:18px!important;
+  background:linear-gradient(180deg,#0a1e3d,#000)!important;border:1px solid #00cfff99!important;
+  box-shadow:0 0 30px #00cfff44!important}
+.v4rankbadge{position:absolute;top:14px;right:14px;z-index:3;background:var(--v4yellow);color:#000;
+  font-weight:900;font-size:15px;padding:4px 12px;border-radius:99px;box-shadow:0 0 16px #ffd60a88}
+.v4pick-pic{width:104px!important;height:104px!important}
+.v4slide-img,.v4slide-ini{width:104px!important;height:104px!important;border-width:3px!important}
+.v4slide-ini{font-size:32px!important}
+.v4pick-rank{font-size:11px;color:var(--v4yellow);letter-spacing:.1em;font-weight:800}
+.v4pick-name{font-size:22px!important;font-weight:900;line-height:1.12;margin:3px 0 8px}
+.v4linechip{display:inline-block;padding:6px 12px;border-radius:99px;font-size:15px;font-weight:900;line-height:1.2}
+.v4linechip.over{background:var(--green-d);color:var(--green);border:1px solid #1ee66b88;box-shadow:0 0 12px #1ee66b44}
+.v4linechip.under{background:var(--red-d);color:#ff8a80;border:1px solid #ff3b3088;box-shadow:0 0 12px #ff3b3044}
+.v4pick-meta{font-size:13px!important;margin-top:10px;color:var(--muted)}
+.v4pick-dots{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.v4pick-dots .v4cs-dot{width:11px;height:11px}
+.v4graph{display:flex;align-items:flex-end;gap:4px;height:56px;margin-top:10px;padding:6px 8px;
+  border:1px solid #0f3d73;border-radius:12px;background:#00000088}
+.v4graph i{flex:1;border-radius:4px 4px 2px 2px;min-height:8px}
+.v4graph i.hit{background:var(--green);box-shadow:0 0 8px #1ee66b66}
+.v4graph i.miss{background:var(--red);box-shadow:0 0 8px #ff3b3066}
+.v4graph i.push{background:var(--v4yellow)}
+.v4pick .v4chips{margin:10px 0 0}
+.v4pick-foot{margin-top:14px}
+.v4pick-model{font-size:32px!important;font-weight:900}
+.v4pick-model small{font-size:11px}
+.v4add{min-height:46px!important;padding:11px 18px!important;font-size:14px;border-radius:99px}
+/* Matchups cheat sheet in same look */
+.v4cs-title-sub{color:var(--v4yellow);font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.v4cs-sort button{min-height:44px;font-size:14px;padding:10px 20px}
+.v4cs-sort button.on{background:var(--v4yellow);color:#000;box-shadow:0 0 14px #ffd60a66}
+@media(max-width:600px){
+  .top-row1 .brand{font-size:15px;gap:6px}
+  .brand i{width:26px!important;height:26px!important}
+  .top-row1 .seg button{padding:5px 8px!important;font-size:11px}
+  .top-in .slipbtn{padding:7px 13px!important}
+  .v4front-head h1{font-size:24px!important}
+  .v4pick{flex-basis:88vw!important;padding:16px!important}
+  .v4pick-pic{width:92px!important;height:92px!important}
+  .v4slide-img,.v4slide-ini{width:92px!important;height:92px!important}
+  .v4pick-name{font-size:20px!important}
+}
