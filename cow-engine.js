@@ -8,7 +8,16 @@
    minutes-risk = drop, tiny-line filler needs a role, Olave/Kuzma banned.
    Every leg gets a matchup verdict, a play/drop trigger, a plain-English
    reason and a named risk. Probabilities stay shrunk toward the market
-   (the pipeline's p); edge is capped so one loud number can't run the board. */
+   (the pipeline's p); edge is capped so one loud number can't run the board.
+   v4 (Dec 17 top-8 went 2/8 because picks bypassed card protections):
+   picks use the same strict pool as cards (p>=55%, edge>=+2, no Q/Out/
+   minutes-risk/F1/F2/tiny-line, threes-volume), dynamic count max 8 (never
+   manufactured), max 1 threes in top 4 / 2 in top 8 / 3 per game, regime
+   unders (3+ teammates out) capped at score 88 and outside the top 2 unless
+   the matchup helps strongly, stretch legs labeled with a reason and never
+   Kelly-staked, fill legs never gated/banned/Q and never mutate the shared
+   prop, and picks/cards only from the earliest ET slate date per league
+   (later-date props stay browsable, flagged off-slate). */
 (function (root) {
   'use strict';
   var BANNED = [/chris olave/i, /kyle kuzma/i];
@@ -21,6 +30,115 @@
   var r1 = function (x) { return Math.round(x * 10) / 10; };
   var clamp = function (x, a, b) { return Math.max(a, Math.min(b, x)); };
   var fmt = function (x) { return (Math.round(x * 10) / 10).toString().replace(/\.0$/, ''); };
+  /* Trade-pending outs listed against DEN are not rotation outs: they were
+     never in the rotation, so they must not inflate a regime-change count. */
+  var TRADE_PENDING_DEN = [/rui hachimura/i, /derrick jones jr\.?/i, /kris dunn/i];
+  var ET_FMT = (typeof Intl !== 'undefined' && Intl.DateTimeFormat)
+    ? new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York',
+        year: 'numeric', month: '2-digit', day: '2-digit'}) : null;
+  function etDate(iso) {
+    if (!iso || !ET_FMT) return null;
+    var d = new Date(iso); if (isNaN(d.getTime())) return null;
+    var parts = {};
+    ET_FMT.formatToParts(d).forEach(function (x) { parts[x.type] = x.value; });
+    return parts.year + '-' + parts.month + '-' + parts.day;
+  }
+  /* Earliest ET slate date for a league. An explicit slate_date (league or
+     meta) wins only when props/games actually fall on it, so a stale meta
+     date cannot zero the board and stale yesterday props cannot win. */
+  function slateDateFor(L, meta, lg) {
+    var dates = {};
+    ((L && L.props) || []).forEach(function (p) { var d = etDate(p.start); if (d) dates[d] = 1; });
+    ((L && L.games) || []).forEach(function (g) { var d = etDate(g.start); if (d) dates[d] = 1; });
+    var explicit = (L && (L.slate_date || L.date)) || (meta && lg && meta[lg + '_slate_date']) || null;
+    if (explicit && !/^\d{4}-\d{2}-\d{2}$/.test(explicit)) explicit = null;
+    if (explicit && dates[explicit]) return explicit;
+    var sorted = Object.keys(dates).sort();
+    return sorted[0] || explicit || null;
+  }
+  function isBanned(p) { return BANNED.some(function (re) { return re.test(p.player || ''); }); }
+  function isStealsBlocks(p) { return /steal|block/i.test((p.stat || '') + ' ' + (p.label || '')); }
+  function statusBlocked(p) {
+    if (p.q) return true;
+    /* p.q / p.status are authoritative; ctx.self_status is a stale-able
+       duplicate of the same read and is not consulted. */
+    var s = (p.status && (p.status.s || p.status.status)) ||
+      (typeof p.status === 'string' ? p.status : null);
+    return !!(s && /^(out|questionable|doubtful|day-to-day|injured reserve|ir)$/i.test(String(s).trim()));
+  }
+  function usedHas(opts, p) {
+    var u = opts && opts.used; if (!u) return false;
+    if (Array.isArray(u)) return u.indexOf(p.id) >= 0;
+    if (typeof u.has === 'function') return u.has(p.id);
+    return !!u[p.id];
+  }
+  /* Teammates-out parse for the regime ceiling. Sources: "Teammates out:"
+     inj_notes (pm notes too) and structured teammates_out/mates_out/
+     rotation_outs fields. "Opponent missing:" never counts. Trade-pending
+     names (DEN list, a "(trade pending)" tag, or a separate trade note
+     naming the player) are excluded from the rotation-out count. */
+  function teammatesOut(p) {
+    var notes = [].concat((p.ctx && p.ctx.inj_notes) || [], p.inj_notes || [],
+      (p.pm && p.pm.notes) || [], (p.ctx && p.ctx.pm && p.ctx.pm.notes) || []);
+    /* Separate trade notes naming a player exclude him; the teammates-out
+       list note itself is handled per entry ("A (trade pending), B, C"
+       excludes only A), so it must not count as naming everyone. */
+    var tradeNotes = notes.filter(function (n) {
+      return typeof n === 'string' && /trade/i.test(n) &&
+        !/teammates?\s+(?:out|missing)\s*:/i.test(n); });
+    var entries = [], seen = {};
+    function addName(raw) {
+      if (raw == null) return;
+      var name = String(raw).replace(/\([^)]*\)/g, '')
+        .replace(/\b(out|questionable|doubtful|day-to-day|injured reserve)\b.*$/i, '')
+        .trim().replace(/[.;]+$/, '');
+      if (!name || name.toLowerCase() === String(p.player || '').toLowerCase()) return;
+      var key = name.toLowerCase(); if (seen[key]) return; seen[key] = 1;
+      entries.push({name: name, raw: String(raw)});
+    }
+    notes.forEach(function (n) {
+      if (typeof n !== 'string') return;
+      var m = n.match(/teammates?\s+(?:out|missing)\s*:\s*([^;]+)/i);
+      if (m) m[1].split(',').forEach(addName);
+    });
+    [p.teammates_out, p.ctx && p.ctx.teammates_out, p.ctx && p.ctx.mates_out,
+     p.ctx && p.ctx.rotation_outs, p.pm && p.pm.teammates_out,
+     p.ctx && p.ctx.pm && p.ctx.pm.teammates_out].forEach(function (v) {
+      if (Array.isArray(v)) v.forEach(function (x) { addName(typeof x === 'string' ? x : x && x.name); });
+    });
+    var extra = 0;
+    [p.ctx && p.ctx.teammates_out_count, p.ctx && p.ctx.mates_out_count].forEach(function (v) {
+      if (typeof v === 'number') extra = Math.max(extra, v);
+    });
+    var counted = [], excluded = [];
+    entries.forEach(function (e) {
+      var namedInTrade = tradeNotes.some(function (n) {
+        return n.toLowerCase().indexOf(e.name.toLowerCase()) >= 0; });
+      var denTrade = p.team === 'DEN' &&
+        TRADE_PENDING_DEN.some(function (re) { return re.test(e.name); });
+      if (denTrade || /trade/i.test(e.raw) || namedInTrade) excluded.push(e.name);
+      else counted.push(e.name);
+    });
+    return {names: counted, excluded: excluded,
+      n: Math.max(counted.length, extra)};
+  }
+  /* Hard exclusions shared by picks, cards and fill legs. Returns a reason
+     string, or null when the leg may be recommended. Fill legs may be
+     below the p/edge floors (stretch), but never hard-blocked. */
+  function hardBlocked(p) {
+    if (isBanned(p)) return 'banned player';
+    if (isStealsBlocks(p)) return 'steals/blocks are never carded';
+    if (statusBlocked(p)) return 'listed Out/questionable';
+    if (p.line <= 0.5) return 'tiny line <=0.5';
+    if (p.cow) {
+      if (p.cow.off_slate) return 'off-slate date';
+      if (p.cow.gates && p.cow.gates.length) return p.cow.gates[0];
+      if (p.cow.minutesRisk) return 'minutes risk';
+      if ((p.cow.fails || []).some(function (f) { return f.id === 'F1' || f.id === 'F2'; }))
+        return 'F1/F2 fail (role/injury flag is a drop)';
+    }
+    return null;
+  }
 
   function hitRate(p, side, line) {
     var v = (p.vals || []).slice(-10); if (!v.length) return {h: 0, n: 0, rate: 0};
@@ -149,8 +267,7 @@
        matchup favors the under a lot and/or the prop is genuinely good
        (strong edge + projection gap), large when matchup is neutral/fights
        or the edge is thin. Base 8 score points, scaled, capped 1..11. */
-    var matesOut = ((p.ctx && p.ctx.inj_notes) || []).join(' ');
-    var nOut = /Teammates out: (.+)/.test(matesOut) ? RegExp.$1.split(',').length : 0;
+    var mates = teammatesOut(p), nOut = mates.n;
     var pmx = p.pm || (p.ctx && p.ctx.pm);
     var injMin = null;
     if (side === 'under' && p.ctx && p.ctx.starter && nOut >= 3 && pmx && pmx.high >= 30) {
@@ -184,11 +301,40 @@
     else if (fails.some(function (c) { return c.id === 'F1' || c.id === 'F2'; })) { tier = 'Capped'; score = Math.min(r1(raw), 69); }
     else { tier = 'Minor fail'; score = r1(clamp(70 + 0.09 * raw, 70, 79.9)); }
     if (injMin && !gates.length) score = r1(score - injMin.penalty);
+    /* Regime-change under ceiling (Dec 17: Flemings under ranked #1 with
+       Johnson/McCollum out; the new regime, not the old sample, sets his
+       minutes/usage). Broader than injMin: any under with 3+ counted
+       teammates out is capped at score 88 and rank-capped outside the
+       top 2, unless the matchup helps strongly (mu.pts >= 2.5). It is a
+       ceiling, not an exclusion: the leg can still make picks at 3+. */
+    var regime = null;
+    if (side === 'under' && nOut >= 3) {
+      var strongMu = mu.verdict === 'helps' && mu.pts >= 2.5;
+      regime = {nOut: nOut, names: mates.names, excluded: mates.excluded,
+        cap: 88, rankCap: strongMu ? null : 2, exempt: strongMu,
+        text: strongMu
+          ? 'Regime-change under: ' + nOut + ' teammates out (' + mates.names.join(', ') +
+            '), but the matchup helps strongly (+' + fmt(mu.pts) + ' pts), so no score/rank cap.'
+          : 'Regime-change under ceiling: ' + nOut + ' teammates out (' + mates.names.join(', ') +
+            ') inflates minutes/usage beyond the sample; score capped at 88 and rank capped ' +
+            'outside the top 2 (matchup does not help strongly enough to exempt it).'};
+      if (!strongMu && !gates.length) score = Math.min(score, 88);
+    }
+    /* Stretch labeling: below the top-pick cliff (score <90) or near/below
+       the picks floor (p 55%, edge +2). Named reason, no Kelly stake. */
+    var stretchReasons = [];
+    if (score < 90) stretchReasons.push('score ' + fmt(score) + ' below 90');
+    if (m.p < 0.55) stretchReasons.push('model p ' + Math.round(m.p * 100) + '% below the 55% floor');
+    else if (m.p < 0.57) stretchReasons.push('model p ' + Math.round(m.p * 100) + '% near the 55% floor');
+    if (edge < 0.02) stretchReasons.push('edge ' + (edge >= 0 ? '+' : '') + r1(edge * 100) + ' pts below the +2 floor');
+    else if (edge < 0.03) stretchReasons.push('edge +' + r1(edge * 100) + ' pts near the +2 floor');
 
     return {side: side, score: score, raw: r1(raw), tier: tier, gates: gates, chips: chips,
       passes: passes, decisive: decisive.length, fails: fails, matchup: mu, trigger: trig,
-      hit: hr, gap: gap, edge: edge, trendOk: trendOk, l3avg: l3avg, minutesRisk: mr,
-      injMin: injMin,
+      hit: hr, gap: gap, edge: edge, p: m.p, trendOk: trendOk, l3avg: l3avg, minutesRisk: mr,
+      injMin: injMin, regime: regime, matesOut: mates,
+      stretch: stretchReasons.length > 0,
+      stretch_reason: stretchReasons.length ? stretchReasons.join('; ') : null,
       eligible: !gates.length && edge > 0 && m.p >= 0.5};
   }
 
@@ -209,6 +355,8 @@
   }
   function risk(p, ev) {
     if (ev.gates.length) return ev.gates[0].charAt(0).toUpperCase() + ev.gates[0].slice(1) + '.';
+    if (ev.regime && !ev.regime.exempt)
+      return ev.regime.text + (ev.injMin ? ' ' + ev.injMin.text : '');
     if (ev.injMin) return ev.injMin.text;
     if (ev.fails.length) return 'Weakest point: ' + ev.fails[0].id + ' ' + ev.fails[0].name.toLowerCase() + '. ' + ev.fails[0].note;
     if (ev.matchup.verdict === 'fights') return 'The matchup fights it; if the role or minutes dip, this is the leg that dies.';
@@ -299,28 +447,47 @@
     return steps;
   }
   function cardPool(L) {
-    /* Flagged risk = drop: no F1/F2 fails, no questionable, no injury-risk flag. */
+    /* Strict pool shared by picks, Cow's Play and cards (v4: picks no
+       longer bypass these). Flagged risk = drop: no F1/F2 fails, no
+       Q/Out, no minutes risk, no gates, no tiny lines, earliest ET slate
+       date only, and the p>=55% / edge>=+2 floor. Position caps (threes
+       count, per-game, one per player, regime rank) are selection-level. */
+    var slate = slateDateFor(L);
     return L.props.filter(function (p) {
+      if (!p.cow || !p.cow.eligible || hardBlocked(p)) return false;
+      var m = p.m[p.side];
+      if (!m || m.p < 0.55 || p.cow.edge < 0.02) return false;
       /* volume shooters only for threes overs: projection 2.6+ made */
       if (p.stat === 'threes' && p.side === 'over' && (p.proj || 0) < 2.6) return false;
-      return p.cow.eligible && !p.q &&
-        !p.cow.fails.some(function (f) { return f.id === 'F1' || f.id === 'F2'; });
+      var d = etDate(p.start);
+      if (slate && d && d !== slate) return false;
+      return true;
     }).sort(function (a, b) { return b.cow.score - a.cow.score; });
   }
   function pickLegs(pool, opts) {
     /* Alejandro Dec 16 late: max ONE threes leg per card; points/combos carry.
        Threes killed cards Mon+Wed (Castle 0, Siakam 1, Clowney 1, Kenrich 0). */
-    var legs = [], pp = {}, gp = {}, threes = 0;
-    pool.forEach(function (p) {
-      if (legs.length >= opts.max || pp[p.pid] || (opts.used && opts.used[p.id])) return;
-      if (p.stat === 'threes' && threes >= 1) return;
-      if (opts.game && String(p.game) !== String(opts.game)) return;
-      if (opts.window && tipWindow(p.start) !== opts.window) return;
-      if (!opts.perGame && !opts.noCap && (gp[p.game] || 0) >= 2) return;
-      gp[p.game] = (gp[p.game] || 0) + 1; pp[p.pid] = 1;
-      if (p.stat === 'threes') threes++;
-      legs.push(p);
-    });
+    var legs = [], pp = {}, gp = {}, threes = 0, remaining = pool.slice();
+    /* One-at-a-time first-allowable scan: a regime under deferred out of
+       the top 2 is reconsidered once two legs are in, in score order. */
+    while (legs.length < opts.max) {
+      var idx = -1;
+      for (var i = 0; i < remaining.length; i++) {
+        var p = remaining[i];
+        if (pp[p.pid] || usedHas(opts, p) || hardBlocked(p)) continue;
+        if (p.stat === 'threes' && threes >= 1) continue;
+        if (opts.game && String(p.game) !== String(opts.game)) continue;
+        if (opts.window && tipWindow(p.start) !== opts.window) continue;
+        if (!opts.perGame && !opts.noCap && (gp[p.game] || 0) >= 2) continue;
+        if (p.cow.regime && !p.cow.regime.exempt && legs.length < 2) continue;
+        idx = i; break;
+      }
+      if (idx < 0) break;
+      var leg = remaining.splice(idx, 1)[0];
+      gp[leg.game] = (gp[leg.game] || 0) + 1; pp[leg.pid] = 1;
+      if (leg.stat === 'threes') threes++;
+      legs.push(leg);
+    }
     return legs;
   }
   function enrichCard(card, legs, kind, L) {
@@ -334,10 +501,12 @@
       l.edge = Math.round(p.cow.edge * 1000) / 10;
       l.score = p.cow.score; l.tier = p.cow.tier;
       l.matchup_rank = ranked.indexOf(p) + 1;
-      /* Rank-calibration honesty: below the top-8 cliff (Dec 16: top 8 went
-         7/8, 9th+ went 1/6) a leg is labeled stretch even if it cleared. */
-      l.stretch = !!p.cow.stretch || p.cow.score < 95;
-      l.reason = (l.stretch ? 'Stretch leg (below the top-pick cliff; fills the card on Cow judgment: usage/injuries/matchup/form over strict parameters). ' : '') + p.cow.reason; l.risk = p.cow.risk; l.trail = trail(p);
+      /* Stretch = score <90 or near/below the p/edge floor, or a fill leg
+         (clone carries its own stretch flag/reason). One definition
+         everywhere; the reason travels with the leg. */
+      l.stretch = !!p.cow.stretch;
+      l.stretch_reason = p.cow.stretch_reason || null;
+      l.reason = (l.stretch ? 'Stretch leg (' + (l.stretch_reason || 'below the strict bar') + '). ' : '') + p.cow.reason; l.risk = p.cow.risk; l.trail = trail(p);
       l.trigger = p.cow.trigger.text;
       l.clv = p.seen ? ('first seen ' + fmt(p.seen.line) + ', now ' + fmt(p.line) +
         ' — line moved ' + (p.side === 'over' ? (p.line < p.seen.line ? 'toward us' : 'against us')
@@ -352,37 +521,65 @@
       legs.map(function (p) { return p.player.split(' ').slice(-1)[0] + ' ' + p.cow.trigger.text.replace(/\.$/, ''); }).join('; ') +
       '), or a returning teammate taking usage. Rebuilt on every refresh; locked at tip.';
     card.tip = legs.map(function (p) { return p.start; }).sort()[0];
-    /* quarter-Kelly on model chance, capped: stake sizing by edge, not vibes */
+    /* Quarter-Kelly on model chance, capped: stake sizing by edge, not
+       vibes. No Kelly on stretch legs: one stretch leg zeroes the stake. */
     var dec = 1; legs.forEach(function (p) { dec *= decimal(p.m[p.side].odds); });
     var kelly = dec > 1 ? (card.est_prob * dec - 1) / (dec - 1) : 0;
-    card.stake = kelly > 0 ? Math.max(1, Math.min(25, Math.round(1000 * kelly / 4))) : 0;
-    card.stake_note = kelly > 0 ? 'Quarter-Kelly on a $1,000 bankroll, capped at $25. Model chance is an estimate; size down if your book number is worse.'
-      : 'No positive Kelly stake at this price: pass or play for fun money only.';
+    var stretchLegs = legs.filter(function (p) { return p.cow.stretch; });
+    card.stretch_legs = stretchLegs.map(function (p) { return p.player; });
+    if (stretchLegs.length) {
+      card.stake = 0;
+      card.stake_note = 'No Kelly stake on stretch legs: ' + stretchLegs.map(function (p) {
+        return p.player + ' (' + (p.cow.stretch_reason || 'stretch') + ')'; }).join('; ') +
+        '. Pass or fun money only; Kelly resumes only when every leg clears the strict bar.';
+    } else {
+      card.stake = kelly > 0 ? Math.max(1, Math.min(25, Math.round(1000 * kelly / 4))) : 0;
+      card.stake_note = kelly > 0 ? 'Quarter-Kelly on a $1,000 bankroll, capped at $25. Model chance is an estimate; size down if your book number is worse.'
+        : 'No positive Kelly stake at this price: pass or play for fun money only.';
+    }
     return card;
   }
   function fillTo4(L, legs, opts) {
     /* Alejandro Dec 15: parlay section always 4-leggers. Strict pool first;
-       if short, fill with Cow's best judgment near-misses (usage, injuries,
-       matchup, form) and label them stretch legs. Never Q, never steals/blocks. */
+       if short, fill with the best near-misses and label them stretch.
+       v4 hard line: a fill leg is never banned (Olave/Kuzma), never
+       Out/questionable, never minutes-risk, never gated, never an F1/F2
+       fail, never steals/blocks, never a tiny line, never off-slate, and
+       never a leg already used on another card (opts.used). Below-floor
+       p/edge is the only relaxation. The stretch flag lives on a clone,
+       so the shared prop (picks, other cards, browse) is never mutated. */
+    opts = opts || {};
     if (legs.length >= 4) return legs;
-    var have = {}, players = {};
+    var have = {}, players = {}, slate = slateDateFor(L);
     legs.forEach(function (p) { have[p.id] = 1; players[p.pid] = 1; });
     var relaxed = L.props.filter(function (p) {
-      return !have[p.id] && !players[p.pid] && !p.q &&
-        !(opts.used && opts.used[p.id]) &&
-        !/steals|blocks/i.test(p.label) &&
+      var d = etDate(p.start);
+      return !have[p.id] && !players[p.pid] && !usedHas(opts, p) &&
+        !hardBlocked(p) && !(slate && d && d !== slate) &&
         p.m[p.side].odds >= -220;
     }).sort(function (a, b) { return b.cow.score - a.cow.score; });
     var threes = legs.filter(function (p) { return p.stat === 'threes'; }).length;
-    relaxed.forEach(function (p) {
-      if (legs.length >= 4 || players[p.pid]) return;
-      if (p.stat === 'threes' && threes >= 1) return;
-      if (opts.game && String(p.game) !== String(opts.game)) return;
-      if (opts.window && tipWindow(p.start) !== opts.window) return;
-      p.cow.stretch = true; players[p.pid] = 1;
-      if (p.stat === 'threes') threes++;
-      legs.push(p);
-    });
+    while (legs.length < 4) {
+      var idx = -1;
+      for (var i = 0; i < relaxed.length; i++) {
+        var p = relaxed[i];
+        if (players[p.pid] || usedHas(opts, p)) continue;
+        if (p.stat === 'threes' && threes >= 1) continue;
+        if (opts.game && String(p.game) !== String(opts.game)) continue;
+        if (opts.window && tipWindow(p.start) !== opts.window) continue;
+        if (p.cow.regime && !p.cow.regime.exempt && legs.length < 2) continue;
+        idx = i; break;
+      }
+      if (idx < 0) break;
+      var leg = relaxed.splice(idx, 1)[0];
+      var clone = Object.assign({}, leg);
+      clone.cow = Object.assign({}, leg.cow, {stretch: true,
+        stretch_reason: 'fill leg below the strict card pool' +
+          (leg.cow.stretch_reason ? '; ' + leg.cow.stretch_reason : '')});
+      players[leg.pid] = 1;
+      if (leg.stat === 'threes') threes++;
+      legs.push(clone);
+    }
     return legs;
   }
   function buildCowCards(L) {
@@ -397,15 +594,19 @@
     var bestLegs = fillTo4(L, pickLegs(pool, {max: 4}), {});
     cards.best = enrichCard(buildCard('Best of the Night (' + bestLegs.length + ' legs)',
       'Strongest legs on the board, best overall, no forced split.', bestLegs), bestLegs, 'best', L);
+    var slate = slateDateFor(L);
     (L.games || []).forEach(function (g) {
       var legs = fillTo4(L, pickLegs(pool, {max: 4, game: g.id, perGame: true}), {game: g.id});
       var c = enrichCard(buildCard(g.away + ' @ ' + g.home + ' (' + legs.length + ' legs)',
         'Same-game card: correlation is real, chance is approximate.', legs), legs, 'game', L);
+      var offSlate = slate && etDate(g.start) && etDate(g.start) !== slate;
       cards.per_game.push(c || {kind: 'game', name: g.away + ' @ ' + g.home, legs: [],
-        empty: 'No leg in this game clears the bar. Watch list below.'});
+        empty: offSlate
+          ? 'Off-slate date (' + etDate(g.start) + ' ET; picks/cards are ' + slate + ' ET only). Props remain browsable.'
+          : 'No leg in this game clears the bar. Watch list below.'});
     });
-    cards.scope = {scanned: L.props.length, eligible: pool.length,
-      note: 'Super-deep scan: every published main-line prop judged both sides; steals/blocks scanned, never carded.'};
+    cards.scope = {scanned: L.props.length, eligible: pool.length, slate_date: slate,
+      note: 'Super-deep scan: every published main-line prop judged both sides; steals/blocks scanned, never carded. Picks/cards: earliest ET slate date only.'};
     return cards;
   }
 
@@ -442,9 +643,11 @@
   function apply(D) {
     if (!D || !D.lg) return D;
     D.meta = D.meta || {};
-    D.meta.cow_engine = 'Cow Props v1: Dec 1 parameters, matchup as flag, trigger lines, bans enforced';
+    D.meta.cow_engine = 'Cow Props v4: Dec 1 parameters, matchup as flag, trigger lines, bans enforced; picks share card protections (p>=55%, edge>=+2, dynamic max 8, threes/per-game caps, regime-under ceiling, earliest ET slate date only)';
     Object.keys(D.lg).forEach(function (lg) {
       var L = D.lg[lg];
+      var slateDate = slateDateFor(L, D.meta, lg);
+      L.slate_date = slateDate;
       L.props.forEach(function (p) {
         p.ale = {side: p.side, score: p.score, tier_label: p.tier_label};
         var evs = ['over', 'under'].map(function (s) { return evaluate(p, s); }).filter(Boolean);
@@ -455,21 +658,53 @@
         p.veto = ev.gates.slice(); p.tier_why = ev.gates.concat(ev.fails.map(function (c) { return c.id + ' ' + c.name; }));
         p.trig = ev.trigger.passes;
         ev.reason = reason(p, ev); ev.risk = risk(p, ev);
+        /* Multi-date guard: later-date props stay browsable but flagged
+           off-slate and never enter picks/cards (earliest ET date only). */
+        ev.slate_date = slateDate;
+        ev.off_slate = !!(slateDate && etDate(p.start) && etDate(p.start) !== slateDate);
+        p.off_slate = ev.off_slate;
         p.cow = ev;
       });
-      var pool = L.props.filter(function (p) { return p.cow.eligible; })
-        .sort(function (a, b) { return b.cow.score - a.cow.score; });
-      /* Picks: best legs overall, one per player, max two per game, no forced split. */
-      var picks = [], seenPlayer = {};
-      pool.forEach(function (p) {
-        if (picks.length >= 8 || seenPlayer[p.pid]) return;
-        seenPlayer[p.pid] = 1; picks.push(p);
-      });
+      var eligiblePool = L.props.filter(function (p) { return p.cow.eligible; });
+      var pool = cardPool(L);
+      /* Picks (v4): strict card pool only, dynamic count max 8 — the floor
+         decides how many, never manufactured to 8. One per player, max 3
+         per game, max 1 threes in the top 4 and 2 in the top 8 (extra
+         threes defer past the top 4 in score order), regime unders
+         rank-capped outside the top 2. */
+      var picks = [], seenPlayer = {}, gameCount = {}, threesCount = 0,
+        remaining = pool.slice();
+      while (picks.length < 8) {
+        var idx = -1;
+        for (var i = 0; i < remaining.length; i++) {
+          var cand = remaining[i];
+          if (seenPlayer[cand.pid] || (gameCount[cand.game] || 0) >= 3) continue;
+          if (cand.stat === 'threes' &&
+              (threesCount >= 2 || (picks.length < 4 && threesCount >= 1))) continue;
+          if (cand.cow.regime && !cand.cow.regime.exempt && picks.length < 2) continue;
+          idx = i; break;
+        }
+        if (idx < 0) break;
+        var chosen = remaining.splice(idx, 1)[0];
+        seenPlayer[chosen.pid] = 1;
+        gameCount[chosen.game] = (gameCount[chosen.game] || 0) + 1;
+        if (chosen.stat === 'threes') threesCount++;
+        picks.push(chosen);
+      }
+      picks.forEach(function (p, i) { p.cow.pick_rank = i + 1; });
       L.picks = picks.map(function (p) { return p.id; });
+      L.picks_meta = {count: picks.length, max: 8, dynamic: true,
+        slate_date: slateDate, floor: {p: 0.55, edge: 0.02},
+        caps: {threes_top4: 1, threes_top8: 2, per_game: 3},
+        note: 'Dynamic count (max 8, not manufactured): ' + picks.length +
+          ' leg(s) cleared p>=55%, edge>=+2 and card protections (no Q/Out/' +
+          'minutes-risk/F1/F2/tiny-line/threes-volume), earliest ET slate date ' +
+          (slateDate || 'n/a') + ', max 1 threes in top 4 / 2 in top 8 / 3 per ' +
+          'game, regime unders capped outside the top 2.'};
       /* Honest thin-slate state: closest legs that are one number or one news
          item away, shown as a watch list instead of forcing a card. */
       var watchSeen = {};
-      L.cow_watch = L.props.filter(function (p) { return !p.cow.eligible && !/banned|steals|Out/.test(p.cow.gates.join(' ')); })
+      L.cow_watch = L.props.filter(function (p) { return !p.cow.eligible && !p.cow.off_slate && !/banned|steals|Out/.test(p.cow.gates.join(' ')); })
         .sort(function (a, b) { return b.cow.score - a.cow.score; })
         .filter(function (p) { if (watchSeen[p.pid]) return false; watchSeen[p.pid] = 1; return true; }).slice(0, 6)
         .map(function (p) { return {id: p.id, why: p.cow.gates[0] || 'edge too thin at this price'}; });
@@ -479,32 +714,18 @@
        ['mid', 'Mid card', 'Best legs from the 8 PM window. No repeats from the early card.'],
        ['late', 'Late card', 'Best legs from the late tips. No repeats from earlier cards.']]
       .forEach(function (w) {
-        var legs = [], gp = {}, pp = {}, th = 0;
-        pool.forEach(function (p) {
-          if (legs.length >= 4 || used[p.id] || pp[p.pid] || tipWindow(p.start) !== w[0]) return;
-          if (p.stat === 'threes' && th >= 1) return;
-          if ((gp[p.game] || 0) >= 2) return;
-          gp[p.game] = (gp[p.game] || 0) + 1; pp[p.pid] = 1;
-          if (p.stat === 'threes') th++;
-          legs.push(p);
-        });
+        var legs = pickLegs(pool, {max: 4, window: w[0], used: used});
         legs.forEach(function (p) { used[p.id] = 1; });
         var card = buildCard(w[1] + ' (' + legs.length + ' legs)', w[2], legs);
         if (card) cards.push(card);
       });
-      var best = [], bp = {}, bg = {}, bth = 0;
-      pool.forEach(function (p) {
-        if (best.length >= 4 || bp[p.pid] || (bg[p.game] || 0) >= 2) return;
-        if (p.stat === 'threes' && bth >= 1) return;
-        bp[p.pid] = 1; bg[p.game] = (bg[p.game] || 0) + 1;
-        if (p.stat === 'threes') bth++;
-        best.push(p);
-      });
-      var bestCard = buildCard('Best of the night (4 legs)', 'The four strongest legs on the board, whatever window they tip in.', best);
+      var best = pickLegs(pool, {max: 4});
+      var bestCard = buildCard('Best of the night (' + best.length + ' legs)', 'The strongest legs on the board, whatever window they tip in.', best);
       L.parlays = cards.concat(bestCard ? [bestCard] : []);
       L.cow_cards = buildCowCards(L);
       L.cow_play = buildCowPlay(L);
-      L.cow_scope = {scanned: L.props.length, eligible: pool.length,
+      L.cow_scope = {scanned: L.props.length, eligible: eligiblePool.length,
+        pool: pool.length, slate_date: slateDate,
         excluded: L.props.filter(function (p) { return p.cow.gates.length; }).length};
     });
     return D;
@@ -512,7 +733,9 @@
 
   var api = {apply: apply, evaluate: evaluate, trigger: trigger, matchup: matchup,
     hitRate: hitRate, tipWindow: tipWindow, BANNED: BANNED, buildCowCards: buildCowCards,
-    buildCowPlay: buildCowPlay, trail: trail};
+    buildCowPlay: buildCowPlay, trail: trail, cardPool: cardPool, pickLegs: pickLegs,
+    fillTo4: fillTo4, teammatesOut: teammatesOut, etDate: etDate,
+    slateDateFor: slateDateFor, hardBlocked: hardBlocked};
   root.COW = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root.PROP_DATA) apply(root.PROP_DATA);
