@@ -673,11 +673,13 @@ def _read_record(path=None):
 
 
 def _richer_agg(fresh, shipped):
-    """Fresh aggregate wins only when at least as rich in BOTH n and wins:
-    a partial cache missing Dec 15 can never downgrade 4-2 / card 4/4, and
-    a divergent cache log (run 57: model 82/183 vs shipped 100/178, picks
-    4-1 vs 4-2) can never overwrite the shipped record just by having
-    more rows."""
+    """LEGACY aggregate pick-one (fresh without a leg population only).
+
+    Fresh aggregate wins only when at least as rich in BOTH n and wins.
+    Kept for callers/tests that hand merge_record aggregates with no
+    population rows; summarize() always ships leg_population, so the
+    production path recomputes aggregates from the union population
+    (below) instead of picking one side's aggregate wholesale."""
     f, s = fresh or {"n": 0}, shipped or {"n": 0}
     if f.get("n", 0) < s.get("n", 0):
         return s
@@ -690,11 +692,14 @@ def _richer_agg(fresh, shipped):
 
 
 def _record_needs_merge(shipped, fresh):
-    """Merge (instead of fresh overwrite) when the fresh log is smaller
-    than shipped OR any shipped Cow-era aggregate is richer than fresh.
-    Run 57 bypassed the merge because the CI cache log had MORE rows
-    (1,801 > 1,793) yet poorer aggregates, clobbering picks 4-2 -> 4-1
-    and model 100/178 -> 82/183."""
+    """Diagnostic (summarize no longer gates on this: it always unions).
+
+    True when the fresh log is smaller than shipped OR any shipped
+    Cow-era aggregate is richer than fresh. Run 57 bypassed the old
+    merge because the CI cache log had MORE rows (1,801 > 1,793) yet
+    poorer aggregates, clobbering picks 4-2 -> 4-1 and model
+    100/178 -> 82/183. Union-by-id makes the gate unnecessary: a
+    richer fresh log can no longer drop shipped-only legs either."""
     if not shipped or not fresh:
         return False
     if fresh.get("total_logged", 0) < shipped.get("total_logged", 0):
@@ -704,38 +709,254 @@ def _record_needs_merge(shipped, fresh):
         if k == "picks" and se.get("picks_def") != fe.get("picks_def"):
             continue  # definition changed (rank<=8): smaller n is correct
         s, f = se.get(k) or {}, fe.get(k) or {}
-        # Only a shipped aggregate with MORE legs needs merge protection.
-        # Same-n wins moving is a correction (pick-line regrade) and a
-        # fresh record with new fields (CLV definition) must publish.
         if s.get("n", 0) > f.get("n", 0):
             return True
     return False
 
 
-def merge_record(shipped, fresh):
-    """Merge a fresh summary from a SMALLER log (warm-but-partial Actions
-    cache) into the shipped record.js, or return None to keep shipped.
+# --- Union-by-id record population (Dec 18, 2026) -------------------------
+# record.js now carries leg_population: every graded leg plus every
+# pending presented pick, minimal fields. Aggregates are recomputed from
+# the UNION of the shipped population and the fresh log population keyed
+# by (lg, id, side), so (a) a correction in a smaller/divergent cache log
+# publishes instead of being swallowed by a richer shipped aggregate,
+# (b) a presented pick missing/demoted (is_pick=0) in the fresh log never
+# drops, and (c) opposite sides of the same id are two legs, never one.
+# Legacy shipped records (no leg_population) contribute their pending +
+# recent rows; a slice whose union population does not yet cover the
+# shipped aggregate n keeps the shipped aggregate (never downgrade on
+# incomplete legacy population) while the population itself accumulates.
+ERA_START = pd.Timestamp("2026-12-15T05:00:00Z")  # midnight ET Dec 15
+LEG_FIELDS = ["lg", "id", "side", "start", "player", "label", "line", "odds",
+              "pick_line", "pick_odds", "pick_at", "score", "p", "full",
+              "is_pick", "result", "actual", "profit10", "graded_at",
+              "reason", "band", "tier", "tier_label", "fails", "passes",
+              "nfilters"]
+GRADED_RESULTS = ("win", "loss", "push", "void")
 
-    Dec 16, 2026 bug: the anti-clobber guard compared only total_logged,
-    so a cache log smaller than the shipped 1,793 silently swallowed
-    tonight's presented picks (pending stayed 10) and would have
-    swallowed tomorrow's grading too — the exact complaint from that
-    morning. Merge rule: shipped archive/history and total_logged are
-    never downgraded (total also keeps heal_record from restoring the
-    seed over the merge); fresh Cow-era aggregates overlay only when
-    richer; pending/recent/actuals union by id (fresh wins, graded ids
-    leave pending). Cold/empty cache or a log with no Cow-era picks
-    (e.g. the samples/ seed) returns None: shipped is kept untouched."""
+
+def _clean(v):
+    if v is None or v == "" or (isinstance(v, float) and np.isnan(v)):
+        return None
+    if isinstance(v, (np.integer,)):
+        return int(v)
+    if isinstance(v, (np.floating,)):
+        return float(v)
+    return v
+
+
+def _leg_key(r):
+    if not isinstance(r, dict) or not r.get("id"):
+        return None
+    return (r.get("lg"), r.get("id"), r.get("side"))
+
+
+def population_rows(df):
+    """Graded legs + pending presented picks from a log DataFrame."""
+    if df is None or df.empty:
+        return []
+    keep = df[df.result.notna() | ((df.is_pick == 1) & df.result.isna())]
+    rows = []
+    for r in keep.to_dict("records"):
+        row = {f: _clean(r.get(f)) for f in LEG_FIELDS}
+        if row["result"] == "":
+            row["result"] = None
+        rows.append({k: v for k, v in row.items() if v is not None})
+    return rows
+
+
+def _record_population(rec):
+    """(rows, has_population). Legacy records reconstruct from the
+    pending (presented, ungraded) + recent (presented, graded) lists."""
+    pop = (rec or {}).get("leg_population")
+    if isinstance(pop, list):
+        return [dict(r) for r in pop if isinstance(r, dict)], True
+    rows = []
+    for r in (rec or {}).get("pending") or []:
+        row = {f: _clean(r.get(f)) for f in LEG_FIELDS}
+        row["is_pick"], row["result"] = 1, None
+        rows.append(row)
+    for r in (rec or {}).get("recent") or []:
+        row = {f: _clean(r.get(f)) for f in LEG_FIELDS}
+        row["is_pick"] = 1
+        if row["result"] == "":
+            row["result"] = None
+        rows.append(row)
+    return rows, False
+
+
+def _overlay_row(old, new):
+    """Fresh row over shipped row for the same (lg,id,side): fresh
+    non-empty fields win (corrections publish), except is_pick never
+    un-presents, a graded result never un-grades, and the earliest
+    pick_line/pick_odds/pick_at (the presented number) is kept."""
+    out = dict(old)
+    for k, v in new.items():
+        if v is not None and v != "":
+            out[k] = v
+    picks = [x for x in (old.get("is_pick"), new.get("is_pick")) if x is not None and x != ""]
+    if picks:
+        out["is_pick"] = int(max(float(x) for x in picks))
+    if old.get("result") in GRADED_RESULTS and new.get("result") not in GRADED_RESULTS:
+        for k in ("result", "actual", "profit10", "graded_at", "reason"):
+            if old.get(k) is not None:
+                out[k] = old[k]
+    old_at = pd.to_datetime(old.get("pick_at"), utc=True, errors="coerce")
+    new_at = pd.to_datetime(new.get("pick_at"), utc=True, errors="coerce")
+    if pd.notna(old_at) and pd.notna(new_at) and old_at < new_at and old.get("pick_line") is not None:
+        for k in ("pick_line", "pick_odds", "pick_at"):
+            out[k] = old.get(k)
+    return out
+
+
+def union_leg_rows(shipped_rows, fresh_rows, actuals=None):
+    """Union by (lg,id,side), then grade/regrade at the pick line.
+
+    A pending leg whose actual is known (same id graded on either side,
+    or in actuals) grades at its pick line/price; a graded leg is
+    regraded at its pick line/price exactly like grade()'s correction
+    pass, so a shipped-only leg graded at the final board line is
+    corrected even when the fresh log no longer carries it. Odds-unknown
+    legs keep profit10 None (W-L counts, ROI never invented)."""
+    by = {}
+    for rows in (shipped_rows or [], fresh_rows or []):
+        for r in rows:
+            k = _leg_key(r)
+            if k is None:
+                continue
+            row = {f: _clean(r.get(f)) for f in LEG_FIELDS}
+            if row["result"] == "":
+                row["result"] = None
+            by[k] = _overlay_row(by[k], row) if k in by else row
+    actual_by_id = {i: a for i, a in (actuals or {}).items() if a is not None}
+    for r in by.values():
+        if r.get("result") in GRADED_RESULTS and r.get("actual") is not None:
+            actual_by_id[r["id"]] = r["actual"]
+    for r in by.values():
+        if r.get("result") in ("win", "loss", "push") and r.get("actual") is not None \
+                and r.get("pick_line") is not None:
+            odds = r.get("pick_odds") if r.get("pick_odds") is not None else r.get("odds")
+            res, profit = _result_profit(float(r["actual"]), float(r["pick_line"]), r.get("side"), odds)
+            r["result"] = res
+            r["profit10"] = None if odds is None else profit
+        elif r.get("result") not in GRADED_RESULTS and r["id"] in actual_by_id:
+            line = r.get("pick_line") if r.get("pick_line") is not None else r.get("line")
+            if line is None or r.get("side") not in ("over", "under"):
+                continue
+            odds = r.get("pick_odds") if r.get("pick_odds") is not None else r.get("odds")
+            act = float(actual_by_id[r["id"]])
+            res, profit = _result_profit(act, float(line), r["side"], odds)
+            r.update(result=res, actual=act, profit10=None if odds is None else profit)
+    return [{k: v for k, v in r.items() if v is not None}
+            for r in sorted(by.values(), key=lambda r: (str(r.get("start") or ""), str(r.get("id")), str(r.get("side") or "")))]
+
+
+def _population_df(rows):
+    df = pd.DataFrame(rows or [], columns=LEG_FIELDS)
+    for c in ("line", "odds", "pick_line", "pick_odds", "score", "p", "full",
+              "is_pick", "actual", "profit10", "band", "tier", "passes", "nfilters"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
+
+
+def cow_era_from_legs(rows):
+    """Cow-era aggregates from a leg population. Identical definitions
+    for fresh and union populations: ET slate day, headline = presented
+    picks ranked <=8 by score that day, presented_all separate, model
+    excludes the odds-unknown synthetic backfill row."""
+    df = _population_df(rows)
+    starts = pd.to_datetime(df.start, utc=True, errors="coerce")
+    era = df[starts >= ERA_START]
+    era_gr = era[era.result.isin(["win", "loss"])]
+    card_rows = era_gr[era_gr.apply(
+        lambda r: any(r.id == leg["id"] and r.side == leg["side"] for leg in CARD_PICK_BACKFILL), axis=1)] \
+        if len(era_gr) else era_gr
+    ep = era_gr[era_gr.is_pick == 1].copy()
+    ep["day"] = pd.to_datetime(ep.start, utc=True, errors="coerce").dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")
+    ep["rank"] = ep.groupby("day").score.rank(ascending=False, method="first") if len(ep) else pd.Series(dtype=float)
+    bands = {}
+    for lo, hi, nm in [(1, 3, "Rank 1-3"), (4, 8, "Rank 4-8"),
+                       (9, 15, "Rank 9-15 (stretch)"), (16, 999, "Rank 16+ (stretch)")]:
+        sub = ep[(ep["rank"] >= lo) & (ep["rank"] <= hi)]
+        if len(sub):
+            bands[nm] = _agg(sub)
+    return {"since": "2026-12-15", "picks_def": "cow_picks_rank_le_8",
+            "picks": _agg(ep[ep["rank"] <= 8]),
+            "presented_all": _agg(era_gr[era_gr.is_pick == 1]),
+            "by_rank": bands,
+            "card_picks": dict(_agg(card_rows),
+                               note="Dec 15, 2026 Cow's Cards legs, added to the record Dec 16 at Alejandro's order; counted in top picks",
+                               legs=[{"player": leg["player"], "side": leg["side"], "line": leg["line"],
+                                      "actual": leg["actual"], "stat": leg.get("label"),
+                                      "odds_unknown": bool(leg.get("odds_unknown")),
+                                      "result": (str(card_rows[(card_rows.id == leg["id"]) & (card_rows.side == leg["side"])].result.iloc[0])
+                                                 if ((card_rows.id == leg["id"]) & (card_rows.side == leg["side"])).any() else None)}
+                                     for leg in CARD_PICK_BACKFILL]),
+            "full_pass": _agg(era_gr[era_gr.full == 1]),
+            "model": _agg(era_gr[era_gr.reason.fillna("") != "card_backfill_user_supplied_line_odds_unknown"]),
+            "graded": int(len(era_gr)),
+            "pending_picks": int((era.result.isna() & (era.is_pick == 1)).sum())}
+
+
+def archive_from_legs(rows):
+    """Top-level (all-era) aggregates from a leg population."""
+    df = _population_df(rows)
+    gr = df[df.result.notna()].copy()
+    gr["pb"] = pd.cut(gr.p, [0, .5, .55, .6, .65, .7, 1.01],
+                      labels=["<50", "50-55", "55-60", "60-65", "65-70", "70+"], right=False)
+    gr["fb"] = pd.cut(gr.passes / gr.nfilters.clip(lower=1), [0, .7, .85, 1.01],
+                      labels=["<70%", "70-85%", "85%+"], right=False)
+    return {"graded": int(len(gr)), "picks": _agg(gr[gr.is_pick == 1]),
+            "model": _agg(gr), "full_pass": _agg(gr[gr.full == 1]),
+            "by_stat": {str(k): _agg(g) for k, g in gr.groupby("label") if pd.notna(k)},
+            "by_side": {str(k): _agg(g) for k, g in gr.groupby("side") if pd.notna(k)},
+            "by_prob": {str(k): _agg(g) for k, g in gr.groupby("pb", observed=True)},
+            "by_profile": {str(k): _agg(g) for k, g in gr.groupby("fails") if pd.notna(k) and len(g) >= 5},
+            "by_band": {f"{int(k)}-{int(k) + 5}": _agg(g) for k, g in gr.groupby("band") if pd.notna(k)},
+            "by_tier": _by_tier(gr),
+            "by_filters": {str(k): _agg(g) for k, g in gr.groupby("fb", observed=True)}}
+
+
+def _covers(union_agg, shipped_agg):
+    """Union slice may publish when its population covers the shipped
+    aggregate n (corrections then publish even if wins fall); below
+    that, legacy population is incomplete and shipped is kept."""
+    return (union_agg or {}).get("n", 0) >= (shipped_agg or {}).get("n", 0)
+
+
+def _pop_signature(rows):
+    return sorted((_leg_key(r), r.get("result"), r.get("is_pick"),
+                   r.get("actual"), r.get("profit10")) for r in rows or [] if _leg_key(r))
+
+
+def merge_record(shipped, fresh):
+    """Union a fresh summary into the shipped record.js, or return None
+    to keep shipped untouched (cold cache / nothing newer).
+
+    Aggregates recompute from the union-by-(lg,id,side) leg population
+    when fresh carries leg_population (summarize always does); see the
+    population note above. Pending/recent/actuals union by the same key
+    (graded legs leave pending; opposite sides never collapse).
+    total_logged never downgrades (heal_record seed guard). Derived
+    panels (CLV/grades/tracker/weekly/calibration) publish from the
+    fresh log. A fresh summary without a population (legacy caller)
+    keeps the old richer-aggregate behaviour."""
     if not shipped or not fresh:
         return None
     se = shipped.get("cow_era") or {}
     fe = fresh.get("cow_era") or {}
-    if not (fe.get("pending_picks") or fe.get("graded") or (fe.get("picks") or {}).get("n")):
+    shipped_rows, shipped_has_pop = _record_population(shipped)
+    fresh_rows, fresh_has_pop = _record_population(fresh)
+    if not (fe.get("pending_picks") or fe.get("graded") or (fe.get("picks") or {}).get("n")
+            or any(pd.to_datetime(r.get("start"), utc=True, errors="coerce") >= ERA_START
+                   for r in fresh_rows)):
         return None  # no Cow-era rows in this log: cold cache, keep shipped
-    s_pend_ids = {r.get("id") for r in shipped.get("pending") or []}
+    actuals = {**(shipped.get("actuals") or {}), **(fresh.get("actuals") or {})}
+    union_rows = union_leg_rows(shipped_rows, fresh_rows, actuals)
+    s_pend_keys = {_leg_key(r) for r in shipped.get("pending") or []}
     f_pend = fresh.get("pending") or []
     newer = (se.get("picks_def") != fe.get("picks_def")
-             or any(r.get("id") not in s_pend_ids for r in f_pend)
+             or any(_leg_key(r) not in s_pend_keys for r in f_pend)
              or fe.get("graded", 0) > se.get("graded", 0)
              or (fe.get("picks") or {}).get("n", 0) > (se.get("picks") or {}).get("n", 0)
              or (fe.get("model") or {}).get("n", 0) > (se.get("model") or {}).get("n", 0)
@@ -743,45 +964,115 @@ def merge_record(shipped, fresh):
              or any((fe.get(k) or {}).get("n", 0) >= (se.get(k) or {}).get("n", 0)
                     and (fe.get(k) or {}).get("w", 0) != (se.get(k) or {}).get("w", 0)
                     for k in ("picks", "card_picks", "full_pass", "model"))
-             or (fresh.get("clv_tab") or {}).get("definition") != (shipped.get("clv_tab") or {}).get("definition"))
+             or fresh.get("total_logged", 0) > shipped.get("total_logged", 0)
+             or (fresh.get("clv_tab") is not None
+                 and ((fresh["clv_tab"].get("definition"), fresh["clv_tab"].get("n_rated"))
+                      != ((shipped.get("clv_tab") or {}).get("definition"),
+                          (shipped.get("clv_tab") or {}).get("n_rated"))))
+             or (fresh.get("grades") is not None
+                 and (fresh["grades"].get("day"), fresh["grades"].get("graded"))
+                     != ((shipped.get("grades") or {}).get("day"),
+                         (shipped.get("grades") or {}).get("graded")))
+             or (fresh_has_pop and not shipped_has_pop)
+             or (fresh_has_pop and _pop_signature(union_rows) != _pop_signature(shipped_rows)))
     if not newer:
         return None
     merged = dict(shipped)
     era = dict(se)
     era["since"] = fe.get("since") or se.get("since") or "2026-12-15"
-    for k in ("picks", "card_picks", "full_pass", "model"):
-        era[k] = _richer_agg(fe.get(k), se.get(k))
-    if se.get("picks_def") != fe.get("picks_def"):
-        # Headline definition changed: fresh rank<=8 picks/by_rank win
-        # outright; shipped 32-22 all-presented must not merge back in.
-        era["picks"] = fe.get("picks")
-        era["by_rank"] = fe.get("by_rank") or se.get("by_rank")
-        era["presented_all"] = fe.get("presented_all") or se.get("presented_all")
-    else:
-        era["by_rank"] = fe.get("by_rank") or se.get("by_rank")
-        era["presented_all"] = _richer_agg(fe.get("presented_all"), se.get("presented_all"))
     era["picks_def"] = fe.get("picks_def") or se.get("picks_def")
-    era["graded"] = max(fe.get("graded", 0), se.get("graded", 0))
-    graded_ids = set((fresh.get("actuals") or {}).keys())
-    pend = {r.get("id"): r for r in shipped.get("pending") or []}
-    pend.update({r.get("id"): r for r in f_pend})
-    pend = [r for i, r in pend.items() if i not in graded_ids]
-    era_start = pd.Timestamp("2026-12-15T05:00:00Z")
-    era["pending_picks"] = int(sum(1 for r in pend
-                                    if pd.to_datetime(r.get("start"), utc=True, errors="coerce") >= era_start))
+    if fresh_has_pop:
+        uera = cow_era_from_legs(union_rows)
+        def_changed = se.get("picks_def") != fe.get("picks_def")
+        # Headline definition change publishes outright (old all-presented
+        # n must not block rank<=8); otherwise coverage-guarded union.
+        if def_changed or _covers(uera["picks"], se.get("picks")):
+            era["picks"], era["by_rank"] = uera["picks"], uera["by_rank"]
+        for k in ("presented_all", "card_picks", "full_pass", "model"):
+            if _covers(uera[k], se.get(k)):
+                era[k] = uera[k]
+        era["graded"] = uera["graded"] if _covers(uera["model"], se.get("model")) \
+            else max(se.get("graded", 0), uera["graded"])
+        uarch = archive_from_legs(union_rows)
+        if _covers(uarch["model"], shipped.get("model")):
+            merged["total_logged"] = max(shipped.get("total_logged", 0),
+                                         fresh.get("total_logged", 0))
+            for k in ("picks", "model", "full_pass", "by_stat", "by_side", "by_prob",
+                      "by_profile", "by_band", "by_tier", "by_filters", "graded"):
+                merged[k] = uarch[k]
+        else:
+            merged["graded"] = max(shipped.get("graded", 0), fresh.get("graded", 0))
+    else:
+        for k in ("picks", "card_picks", "full_pass", "model"):
+            era[k] = _richer_agg(fe.get(k), se.get(k))
+        if se.get("picks_def") != fe.get("picks_def"):
+            era["picks"] = fe.get("picks")
+            era["by_rank"] = fe.get("by_rank") or se.get("by_rank")
+            era["presented_all"] = fe.get("presented_all") or se.get("presented_all")
+        else:
+            era["by_rank"] = fe.get("by_rank") or se.get("by_rank")
+            era["presented_all"] = _richer_agg(fe.get("presented_all"), se.get("presented_all"))
+        era["graded"] = max(fe.get("graded", 0), se.get("graded", 0))
+    # Pending/recent lists: union by (lg,id,side) across shipped, fresh,
+    # and the population itself (a presented pick dropped from both
+    # lists resurrects from the population; graded legs leave pending).
+    graded_keys = {_leg_key(r) for r in union_rows if r.get("result") in GRADED_RESULTS}
+    graded_sides = {}
+    for r in union_rows:
+        if r.get("result") in GRADED_RESULTS:
+            graded_sides.setdefault(r["id"], set()).add(r.get("side"))
+    fresh_actual_ids = set((fresh.get("actuals") or {}).keys())
+
+    def _leaves_pending(r):
+        if _leg_key(r) in graded_keys:
+            return True
+        # Legacy actuals-only signal: id graded in fresh and side matches
+        # (or is unknown); an opposite-side leg stays pending until its
+        # own actual grading above resolves it.
+        return r.get("id") in fresh_actual_ids and (
+            not r.get("side") or r.get("side") in graded_sides.get(r.get("id"), set())
+            or not graded_sides.get(r.get("id")))
+    pend = {}
+    for r in list(shipped.get("pending") or []) + \
+            [r for r in union_rows if r.get("result") not in GRADED_RESULTS and r.get("is_pick") == 1] + \
+            list(f_pend):
+        k = _leg_key(r)
+        if k is None:
+            continue
+        pend[k] = _overlay_row(pend[k], dict(r)) if k in pend else dict(r)
+    pend = [r for r in pend.values() if not _leaves_pending(r)]
+    era["pending_picks"] = int(sum(
+        1 for r in pend
+        if pd.to_datetime(r.get("start"), utc=True, errors="coerce") >= ERA_START))
     merged["cow_era"] = era
     merged["pending"] = pend
-    recent = {r.get("id"): r for r in shipped.get("recent") or []}
-    recent.update({r.get("id"): r for r in fresh.get("recent") or []})
+    recent = {}
+    for r in list(shipped.get("recent") or []) + \
+            [r for r in union_rows if r.get("result") in GRADED_RESULTS and r.get("is_pick") == 1] + \
+            list(fresh.get("recent") or []):
+        k = _leg_key(r)
+        if k is None or r.get("result") not in GRADED_RESULTS:
+            continue
+        recent[k] = _overlay_row(recent[k], dict(r)) if k in recent else dict(r)
     merged["recent"] = sorted(recent.values(), key=lambda r: str(r.get("graded_at") or ""))[-40:]
-    merged["actuals"] = {**(shipped.get("actuals") or {}), **(fresh.get("actuals") or {})}
+    merged["actuals"] = {**actuals,
+                         **{r["id"]: r["actual"] for r in union_rows
+                            if r.get("result") in GRADED_RESULTS and r.get("actual") is not None}}
+    merged["leg_population"] = union_rows
+    # total_logged only advances when the union archive publishes above;
+    # a divergent/partial log keeps the shipped total (heal_record guard,
+    # archive never downgraded). Fresh size is in merged_from_log_rows.
     # Derived panels from the fresh log publish even when headline counts
     # are unchanged (CLV definition/window, grades, tracker): keeping the
     # shipped copies would silently swallow definition changes.
     for _k in ("clv_tab", "clv", "grades", "weekly", "weekly_report", "tracker",
-               "calibration", "grade_errors", "by_rank"):
+               "calibration", "grade_errors"):
         if fresh.get(_k) is not None:
             merged[_k] = fresh[_k]
+    if fresh.get("backtest") is not None:
+        merged["backtest"] = fresh["backtest"]
+    if fresh.get("calib_fit") is not None:
+        merged["calib_fit"] = fresh["calib_fit"]
     merged["generated"] = fresh.get("generated") or shipped.get("generated")
     merged["merged_from_log_rows"] = fresh.get("total_logged")
     return merged
@@ -814,67 +1105,36 @@ def summarize():
         gr = df[df.result.notna()].copy()
         picks = gr[gr.is_pick == 1]
         pend = df[df.result.isna() & (df.is_pick == 1)]
-        gr["pb"] = pd.cut(gr.p, [0, .5, .55, .6, .65, .7, 1.01], labels=["<50", "50-55", "55-60", "60-65", "65-70", "70+"], right=False)
-        gr["fb"] = pd.cut(gr.passes / gr.nfilters.clip(lower=1), [0, .7, .85, 1.01], labels=["<70%", "70-85%", "85%+"], right=False)
         # Cow era: Alejandro's rule (Dec 15, 2026) — the grade/record that
         # counts starts today, when Cow took over the picks. Earlier legs
         # (Ale Lab era) stay in the archive tables below, never in the grade.
-        era_start = pd.Timestamp("2026-12-15T05:00:00Z")  # midnight ET Dec 15
-        starts = pd.to_datetime(df.start, utc=True, errors="coerce")
-        era = df[starts >= era_start]
-        era_gr = era[era.result.isin(["win", "loss"])]
-        _card_ids = [leg["id"] for leg in CARD_PICK_BACKFILL]
-        _card_rows = era_gr[era_gr.id.isin(_card_ids)]
-        # Rank calibration (Dec 16 lesson: top-8 picks 7/8, 9th+ 1/6):
-        # hit rate by score-rank band among that day's presented picks.
-        _ep = era_gr[era_gr.is_pick == 1].copy()
-        _ep["day"] = pd.to_datetime(_ep.start, utc=True, errors="coerce").dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")  # ET slate day, not UTC
-        _ep["rank"] = _ep.groupby("day").score.rank(ascending=False, method="first")
-        _bands = {}
-        for _lo, _hi, _nm in [(1, 3, "Rank 1-3"), (4, 8, "Rank 4-8"), (9, 15, "Rank 9-15 (stretch)"), (16, 999, "Rank 16+ (stretch)")]:
-            _sub = _ep[(_ep["rank"] >= _lo) & (_ep["rank"] <= _hi)]
-            if len(_sub):
-                _bands[_nm] = _agg(_sub)
-        # Alejandro Dec 16 11:50 PM: headline record = Cow picks recommended
-        # (top picks, rank <=8 that day), NOT every presented leg incl.
-        # Rank 16+ stretch/per-game fillers (that read 32-22, wrong).
-        # All presented legs stay visible as presented_all, separate.
-        cow_era = {"since": "2026-12-15", "picks_def": "cow_picks_rank_le_8",
-                   "picks": _agg(_ep[_ep["rank"] <= 8]),
-                   "presented_all": _agg(era_gr[era_gr.is_pick == 1]),
-                   "by_rank": _bands,
-                   "card_picks": dict(_agg(_card_rows), note="Dec 15, 2026 Cow's Cards legs, added to the record Dec 16 at Alejandro's order; counted in top picks",
-                                      legs=[{"player": leg["player"], "side": leg["side"], "line": leg["line"], "actual": leg["actual"],
-                                             "stat": leg.get("label"), "odds_unknown": bool(leg.get("odds_unknown")),
-                                             "result": (str(_card_rows[_card_rows.id == leg["id"]].result.iloc[0]) if (_card_rows.id == leg["id"]).any() else None)}
-                                            for leg in CARD_PICK_BACKFILL]),
-                   "full_pass": _agg(era_gr[era_gr.full == 1]), "model": _agg(era_gr[era_gr.reason.fillna("") != "card_backfill_user_supplied_line_odds_unknown"]),
-                   "graded": int(len(era_gr)),
-                   "pending_picks": int((era.result.isna() & (era.is_pick == 1)).sum())}
-        data = {"generated": now().isoformat(timespec="seconds"), "total_logged": int(len(df)), "graded": int(len(gr)),
-                "cow_era": cow_era,
-                "picks": _agg(picks), "model": _agg(gr), "full_pass": _agg(gr[gr.full == 1]),
-                "by_stat": {k: _agg(g) for k, g in gr.groupby("label")}, "by_side": {k: _agg(g) for k, g in gr.groupby("side")},
-                "by_prob": {str(k): _agg(g) for k, g in gr.groupby("pb", observed=True)}, "by_profile": {str(k): _agg(g) for k, g in gr.groupby("fails") if len(g) >= 5}, "by_band": {f"{int(k)}-{int(k) + 5}": _agg(g) for k, g in gr.groupby("band")}, "by_tier": _by_tier(gr), "by_filters": {str(k): _agg(g) for k, g in gr.groupby("fb", observed=True)},
+        # Fresh aggregates come from the same leg population that ships in
+        # record.js, so fresh and union aggregates share one definition
+        # (ET slate day, headline rank<=8, presented_all separate).
+        pop = population_rows(df)
+        data = {"generated": now().isoformat(timespec="seconds"), "total_logged": int(len(df)),
+                "cow_era": cow_era_from_legs(pop),
+                **archive_from_legs(pop),
+                "leg_population": pop,
                 "weekly": _weekly(gr, df), "weekly_report": weekly_report(df), "clv_tab": clv_payload(df), "grades": grades_payload(df), "tracker": tracker_payload(df), "backtest": (json.loads((ROOT / "picks" / "backtest_model.json").read_text()) if (ROOT / "picks" / "backtest_model.json").exists() else None),
                 "clv": _clv_summary(df), "calibration": _calibration(gr), "calib_fit": (json.loads((ROOT / "picks" / "calibration.json").read_text()) if (ROOT / "picks" / "calibration.json").exists() else None),
                 "grade_errors": (json.loads(ERRORS.read_text()) if ERRORS.exists() else []), "recent": json.loads(pd.concat([picks.sort_values("graded_at").tail(40)]).fillna("").to_json(orient="records")),
                 "pending": json.loads(pend.fillna("").to_json(orient="records")),
                 "actuals": {r.id: (None if pd.isna(r.actual) else float(r.actual)) for r in gr.itertuples() if r.result in ("win", "loss", "push", "void")}}
         _shipped = _read_record()
-        if _record_needs_merge(_shipped, data):
-            # Smaller or aggregate-poorer cache log: never downgrade the
-            # shipped archive/record, but fresh Cow-era picks/grading must
-            # still surface (merge_record).
+        if _shipped:
+            # Always union with the shipped population: a richer fresh log
+            # overwriting outright dropped shipped-only presented picks,
+            # and a poorer one swallowed corrections (see merge_record).
             merged = merge_record(_shipped, data)
             if merged is None:
-                if data["total_logged"] < _existing_total() and ((_shipped.get("cow_era") or {}).get("picks_def") == data["cow_era"].get("picks_def")):
-                    print(f"record.js kept: log has {data['total_logged']} rows, shipped record has {_existing_total()}; no newer Cow-era picks in cache log")
-                    return
-            else:
-                print(f"record.js merged: log has {data['total_logged']} rows, shipped record has {_existing_total()}; "
-                      f"Cow-era pending picks {merged['cow_era']['pending_picks']}, graded {merged['cow_era']['graded']} overlaid, archive kept")
-                data = merged
+                print(f"record.js kept: log has {data['total_logged']} rows, shipped record has {_existing_total()}; "
+                      "cold cache or nothing newer in cache log")
+                return
+            print(f"record.js union-merged: log has {data['total_logged']} rows, shipped record has {_existing_total()}; "
+                  f"population {len(merged.get('leg_population') or [])} legs, "
+                  f"Cow-era pending picks {merged['cow_era']['pending_picks']}, graded {merged['cow_era']['graded']}")
+            data = merged
     OUT.write_text("window.RECORD = " + json.dumps(data, separators=(",", ":")) + ";\n")
 
 
