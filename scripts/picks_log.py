@@ -602,7 +602,7 @@ def clv_payload(df, days=30):
     if d.empty:
         return {"empty": True}
     d["date"] = d.st.dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")
-    d["beat"] = d.apply(beat_close, axis=1)
+    d["beat"] = d.apply(beat_close, axis=1).astype(object)
     _valid = clv_valid_mask(d)
     d.loc[~_valid, "beat"] = None
     d["captured"] = _valid
@@ -648,7 +648,7 @@ def grades_payload(df, day=None):
     if not day:
         return {"empty": True, "note": "no finished slate day in the log yet"}
     g = d[d.date == day].copy()
-    g["beat"] = g.apply(beat_close, axis=1)
+    g["beat"] = g.apply(beat_close, axis=1).astype(object)
     g.loc[~clv_valid_mask(g), "beat"] = None
     g["tier_name"] = g.tier.map(lambda x: TIER_NAMES.get(int(x)) if pd.notna(x) else "unknown")
     gr = g[g.result.isin(["win", "loss"])]
@@ -879,7 +879,12 @@ def summarize():
 
 
 if __name__ == "__main__":
-    print("closing lines filled", closing_lines())
-    print("graded", grade())
+    import traceback as _tb
+    for _name, _fn in (("closing lines", closing_lines), ("grading", grade)):
+        try:
+            print(_name, _fn())
+        except Exception:
+            print(f"{_name} FAILED (continuing to record publish):")
+            _tb.print_exc()
     summarize()
     print("wrote", OUT)
