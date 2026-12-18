@@ -25,6 +25,8 @@ COLS = ["logged_at", "lg", "id", "start", "player", "pid", "team", "opp", "stat"
 
 
 FIRST = ROOT / "picks" / "first_seen.csv"
+PRESENTED = ROOT / "picks" / "presented_log.csv"
+CLV_MAX_CLOSE_AGE_H = 12  # close must be last pre-tip snapshot, after pick, within 12h of tip
 
 # Cold-cache guard: picks/ is gitignored and lives in Actions cache. Create
 # it and seed missing files from samples/ so a cold cache cannot crash grading.
@@ -49,6 +51,39 @@ def record_first_seen(lg, props, t):
     new = [{"lg": lg, "id": p["id"], "side": p["side"], "line": p["line"], "at": t.isoformat(timespec="seconds"), "start": p["start"]} for p in props if (p["id"], p["side"]) not in have]
     if new or not FIRST.exists():
         _atomic(pd.concat([fs, pd.DataFrame(new, columns=cols)], ignore_index=True), FIRST)
+
+
+def record_presented(lg, props, pick_ids, t):
+    """Append-only presented-pick event log (Dec 18 v4): once a leg is
+    presented as a Cow pick it is recorded forever with the line/price at
+    presentation; later board refreshes, demotions or side flips can
+    never erase it. Existing (lg,id,side) rows are never rewritten."""
+    cols = ["lg", "id", "side", "player", "stat", "label", "line", "odds", "start", "presented_at"]
+    path = PRESENTED
+    path.parent.mkdir(parents=True, exist_ok=True)
+    have = set()
+    if path.exists():
+        try:
+            old = pd.read_csv(path, usecols=["lg", "id", "side"])
+            have = set(zip(old.lg, old.id, old.side))
+        except Exception:
+            have = set()
+    new = []
+    for pr in props:
+        if pr["id"] not in pick_ids:
+            continue
+        key = (lg, pr["id"], pr["side"])
+        if key in have:
+            continue
+        m = pr["m"][pr["side"]]
+        new.append({"lg": lg, "id": pr["id"], "side": pr["side"], "player": pr.get("player"),
+                    "stat": pr.get("stat"), "label": pr.get("label"), "line": pr["line"],
+                    "odds": m.get("odds"), "start": pr.get("start"),
+                    "presented_at": t.isoformat(timespec="seconds")})
+    if new:
+        mode = "a" if path.exists() else "w"
+        pd.DataFrame(new, columns=cols).to_csv(path, mode=mode, header=(mode == "w"), index=False)
+    return len(new)
 
 
 def first_seen_lines(lg):
@@ -77,6 +112,7 @@ def log_props(lg, props, pick_ids, after):
     t = now()
     MODEL_VER = model_ver()
     record_first_seen(lg, props, t)
+    record_presented(lg, props, pick_ids, t)
     cur = pd.read_csv(LOG) if LOG.exists() else pd.DataFrame(columns=COLS)
     for c in COLS:
         if c not in cur:
@@ -98,9 +134,14 @@ def log_props(lg, props, pick_ids, after):
                "margin_pct": (m.get("margin") or {}).get("pct"), "pass_ratio": round(m["passes"] / max(1, len(m["F"]) + len(m["H"])), 3), "tier": p.get("tier"), "raw_score": p.get("raw"), "tier_label": p.get("tier_label"),
                "min_proj": ((p.get("ctx") or {}).get("pm") or {}).get("proj"), "min_low": ((p.get("ctx") or {}).get("pm") or {}).get("low"),
                "min_high": ((p.get("ctx") or {}).get("pm") or {}).get("high"), "inj_disagree": int(bool((p.get("inj_x") or {}).get("disagree"))), "model_ver": MODEL_VER}
-        if p["id"] in prev.index and prev.loc[p["id"], "side"] == p["side"] and pd.notna(prev.loc[p["id"], "pick_line"]):
-            for c in ("pick_line", "pick_odds", "pick_at"):
-                row[c] = prev.loc[p["id"], c]
+        if p["id"] in prev.index:
+            # Append-only presented picks: a leg once presented stays a pick
+            # even if a later refresh demotes it or flips its side.
+            if pd.notna(prev.loc[p["id"], "is_pick"]) and int(prev.loc[p["id"], "is_pick"]) == 1:
+                row["is_pick"] = 1
+            if prev.loc[p["id"], "side"] == p["side"] and pd.notna(prev.loc[p["id"], "pick_line"]):
+                for c in ("pick_line", "pick_odds", "pick_at"):
+                    row[c] = prev.loc[p["id"], c]
         rows.append(row)
     new = pd.DataFrame(rows, columns=COLS)
     # never overwrite a row that already started: drop new rows whose id is frozen
@@ -149,7 +190,13 @@ def closing_lines(lg_rows=None):
         for i, r in part.iterrows():
             start = pd.to_datetime(r.start, utc=True)
             gid = int(str(r.id).split("-")[1])
-            pre = [(ts, s) for ts, s in snaps if ts < start]
+            pick_at = pd.to_datetime(r.get("pick_at"), utc=True, errors="coerce")
+            # Close = LAST pre-tip snapshot, only if taken after the pick
+            # was made and within CLV_MAX_CLOSE_AGE_H of tip. An afternoon
+            # snapshot from before the pick is not a close.
+            pre = [(ts, s) for ts, s in snaps if ts < start
+                   and ts >= start - pd.Timedelta(hours=CLV_MAX_CLOSE_AGE_H)
+                   and (pd.isna(pick_at) or ts > pick_at)]
             if not pre:
                 continue
             ts, s = pre[-1]
@@ -228,25 +275,56 @@ def box_complete(pg, lg, rows_game):
     return True, ""
 
 
+def _result_profit(act, line, side, odds):
+    res = "push" if act == line else ("win" if (act > line) == (side == "over") else "loss")
+    if odds is None or pd.isna(odds) or float(odds) == 0:
+        return res, np.nan  # odds unknown: W-L counts, profit never invented
+    o = float(odds)
+    dec = 1 + (o / 100 if o > 0 else 100 / -o)
+    return res, round(10 * (dec - 1) if res == "win" else (-10.0 if res == "loss" else 0.0), 2)
+
+
+def _pick_line_odds(r):
+    line = r.get("pick_line")
+    odds = r.get("pick_odds")
+    return (float(line) if pd.notna(line) else float(r.line),
+            odds if pd.notna(odds) else r.get("odds"))
+
+
 def grade():
     """Grade only verified-final games, matched by exact game identity (NBA: ET game date + team + opponent; NFL: season + opponent + the first week after logging).
     A missing actual stat, a missing/partial box score or an unmatched player is never graded: it is reported in picks/grade_errors.json (and in the Record tab)."""
     if not LOG.exists():
         return 0
     df = pd.read_csv(LOG, dtype={"pid": str})
-    for c in ("result", "graded_at", "reason"):
+    for c in COLS:
         if c not in df:
             df[c] = np.nan
+    for c in ("result", "graded_at", "reason"):
         df[c] = df[c].astype(object)
     t = now()
     n, errors = 0, []
+    # Correction pass (Dec 18 v4): legs already graded at the FINAL board
+    # line are re-graded at the pick line/price they were recommended at.
+    for i, r in df[df.result.isin(["win", "loss", "push"]) & df.actual.notna()].iterrows():
+        if pd.isna(r.get("pick_line")):
+            continue
+        line, odds = _pick_line_odds(r)
+        res, profit = _result_profit(float(r.actual), line, r.side, odds)
+        # keep odds-unknown backfill profit empty
+        if pd.isna(r.get("pick_odds")) and pd.isna(r.get("odds")):
+            profit = np.nan
+        if res != r.result or (pd.notna(profit) and (pd.isna(r.profit10) or abs(float(r.profit10) - profit) > 0.005)):
+            df.loc[i, ["result", "profit10"]] = [res, profit]
+            n += 1
     cache = {lg: grading_rows(lg) for lg in df.lg.unique()}
     for i, r in df[df.result.isna()].iterrows():
         start = pd.to_datetime(r.start, utc=True, errors="coerce")
         if pd.isna(start) or start > t:
             continue
         pg = cache[r.lg]
-        label = f"{r.player} {r.side} {r.line} {r.label} ({r.team} vs {r.opp}, {str(r.start)[:10]})"
+        _gl, _go = _pick_line_odds(r)
+        label = f"{r.player} {r.side} {_gl} {r.label} ({r.team} vs {r.opp}, {str(r.start)[:10]})"
         if r.lg == "nba":
             g = pg[(pg.date == et_date(r.start)) & (pg.team == r.team) & (pg.opp == r.opp)]
         else:
@@ -283,10 +361,8 @@ def grade():
             errors.append({"id": r.id, "pick": label, "error": f"stat {r.stat} is missing in the box score; waiting, not graded"})
             continue
         act = float(act)
-        res = "push" if act == r.line else ("win" if (act > r.line) == (r.side == "over") else "loss")
-        dec = 1 + (r.odds / 100 if r.odds > 0 else 100 / -r.odds)
-        profit = 10 * (dec - 1) if res == "win" else (-10.0 if res == "loss" else 0.0)
-        df.loc[i, ["result", "actual", "profit10", "graded_at"]] = [res, act, round(profit, 2), t.isoformat(timespec="seconds")]
+        res, profit = _result_profit(act, _gl, r.side, _go)  # grade at pick line/price, never final line
+        df.loc[i, ["result", "actual", "profit10", "graded_at"]] = [res, act, profit, t.isoformat(timespec="seconds")]
         n += 1
     tmp = LOG.with_name(LOG.name + ".tmp")
     df.to_csv(tmp, index=False)
@@ -371,12 +447,33 @@ def _clv_one(g):
             "same_line_n": int(len(pr)), "avg_prob": round(float(pr.mean()), 4) if len(pr) else None, "beat_prob": round(float((pr > 0).mean()), 3) if len(pr) else None}
 
 
+def clv_valid_mask(df):
+    """A close counts only if captured after the pick and within
+    CLV_MAX_CLOSE_AGE_H before tip (Dec 18 v4). Stale/afternoon or
+    pre-pick snapshots are excluded from every CLV rate, labeled via
+    n_no_close / n_excluded_stale_close, never silently counted."""
+    if df is None or df.empty or "close_line" not in df:
+        return pd.Series(False, index=getattr(df, "index", []))
+    close_at = pd.to_datetime(df.get("close_at"), utc=True, errors="coerce") if "close_at" in df else pd.Series(pd.NaT, index=df.index)
+    pick_at = pd.to_datetime(df.get("pick_at"), utc=True, errors="coerce") if "pick_at" in df else pd.Series(pd.NaT, index=df.index)
+    start = pd.to_datetime(df.get("start"), utc=True, errors="coerce") if "start" in df else pd.Series(pd.NaT, index=df.index)
+    return (df.close_line.notna() & close_at.notna() & pick_at.notna() & start.notna()
+            & (close_at > pick_at) & (close_at < start)
+            & (close_at >= start - pd.Timedelta(hours=CLV_MAX_CLOSE_AGE_H)))
+
+
+CLV_DEFINITION = ("Close = last pre-tip odds snapshot taken after the pick was made "
+                  f"and within {CLV_MAX_CLOSE_AGE_H}h of tip; legs without such a snapshot "
+                  "are excluded from CLV rates (no close captured).")
+
+
 def _clv_summary(df):
     """Closing-line value: the primary health metric. Recommended legs (top picks) and every logged leg, by market and by score band."""
     if "clv_line" not in df:
         return {"picks": {"n": 0}, "all": {"n": 0}, "by_market": {}, "by_band": {}}
-    c = df[df.clv_line.notna()]
-    return {"picks": _clv_one(c[c.is_pick == 1]), "all": _clv_one(c), "by_market": {k: _clv_one(g) for k, g in c.groupby("label")},
+    c = df[df.clv_line.notna() & clv_valid_mask(df)]
+    return {"definition": CLV_DEFINITION, "n_excluded_stale_close": int((df.clv_line.notna() & ~clv_valid_mask(df)).sum()),
+            "picks": _clv_one(c[c.is_pick == 1]), "all": _clv_one(c), "by_market": {k: _clv_one(g) for k, g in c.groupby("label")},
             "by_band": {f"{int(k)}-{int(k) + 5}": _clv_one(g) for k, g in c.groupby("band")}}
 
 
@@ -506,10 +603,14 @@ def clv_payload(df, days=30):
         return {"empty": True}
     d["date"] = d.st.dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")
     d["beat"] = d.apply(beat_close, axis=1)
-    d["captured"] = d.close_line.notna()
+    _valid = clv_valid_mask(d)
+    d.loc[~_valid, "beat"] = None
+    d["captured"] = _valid
     d["tier_name"] = d.tier.map(lambda x: TIER_NAMES.get(int(x)) if pd.notna(x) else "unknown")
     cap = d[d.beat.notna()]
-    out = {"generated": t.isoformat(timespec="seconds"), "n_started": int(len(d)), "n_no_close": int((~d.captured).sum()), "n_rated": int(len(cap)),
+    out = {"generated": t.isoformat(timespec="seconds"), "definition": CLV_DEFINITION,
+           "n_started": int(len(d)), "n_no_close": int((~d.captured).sum()),
+           "n_excluded_stale_close": int((d.close_line.notna() & ~d.captured).sum()), "n_rated": int(len(cap)),
            "overall": _clv_group(d), "picks": _clv_group(d[d.is_pick == 1]),
            "by_tier": {k: _clv_group(g) for k, g in d.groupby("tier_name")}, "by_market": {k: _clv_group(g) for k, g in d.groupby("label")}}
     series = []
@@ -548,6 +649,7 @@ def grades_payload(df, day=None):
         return {"empty": True, "note": "no finished slate day in the log yet"}
     g = d[d.date == day].copy()
     g["beat"] = g.apply(beat_close, axis=1)
+    g.loc[~clv_valid_mask(g), "beat"] = None
     g["tier_name"] = g.tier.map(lambda x: TIER_NAMES.get(int(x)) if pd.notna(x) else "unknown")
     gr = g[g.result.isin(["win", "loss"])]
     out = {"day": day, "n": int(len(g)), "graded": int(len(gr)), "pending": int((~g.result.isin(["win", "loss", "push", "void"])).sum()),
@@ -577,7 +679,14 @@ def _richer_agg(fresh, shipped):
     4-1 vs 4-2) can never overwrite the shipped record just by having
     more rows."""
     f, s = fresh or {"n": 0}, shipped or {"n": 0}
-    return f if f.get("n", 0) >= s.get("n", 0) and f.get("w", 0) >= s.get("w", 0) else s
+    if f.get("n", 0) < s.get("n", 0):
+        return s
+    if f.get("n", 0) == s.get("n", 0):
+        return f  # same population, wins moved = correction (e.g. pick-line regrade); fresh wins
+    # Growth: fresh wins unless wins collapsed (divergent cache population,
+    # run 57 model 82/183 vs shipped 100/178). Small win drops from
+    # pick-line corrections alongside new grading are allowed.
+    return f if f.get("w", 0) >= s.get("w", 0) - 5 else s
 
 
 def _record_needs_merge(shipped, fresh):
@@ -627,7 +736,10 @@ def merge_record(shipped, fresh):
              or fe.get("graded", 0) > se.get("graded", 0)
              or (fe.get("picks") or {}).get("n", 0) > (se.get("picks") or {}).get("n", 0)
              or (fe.get("model") or {}).get("n", 0) > (se.get("model") or {}).get("n", 0)
-             or fe.get("pending_picks", 0) > se.get("pending_picks", 0))
+             or fe.get("pending_picks", 0) > se.get("pending_picks", 0)
+             or any((fe.get(k) or {}).get("n", 0) >= (se.get(k) or {}).get("n", 0)
+                    and (fe.get(k) or {}).get("w", 0) != (se.get(k) or {}).get("w", 0)
+                    for k in ("picks", "card_picks", "full_pass", "model")))
     if not newer:
         return None
     merged = dict(shipped)
@@ -705,7 +817,7 @@ def summarize():
         # Rank calibration (Dec 16 lesson: top-8 picks 7/8, 9th+ 1/6):
         # hit rate by score-rank band among that day's presented picks.
         _ep = era_gr[era_gr.is_pick == 1].copy()
-        _ep["day"] = pd.to_datetime(_ep.start, utc=True, errors="coerce").dt.date.astype(str)
+        _ep["day"] = pd.to_datetime(_ep.start, utc=True, errors="coerce").dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")  # ET slate day, not UTC
         _ep["rank"] = _ep.groupby("day").score.rank(ascending=False, method="first")
         _bands = {}
         for _lo, _hi, _nm in [(1, 3, "Rank 1-3"), (4, 8, "Rank 4-8"), (9, 15, "Rank 9-15 (stretch)"), (16, 999, "Rank 16+ (stretch)")]:
