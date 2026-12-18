@@ -453,5 +453,14 @@ check("merge: same-n correction / new CLV fields publish without merge block",
           {"total_logged": 100, "cow_era": {"picks_def": "x", "picks": {"n": 22, "w": 15}, "model": {"n": 90, "w": 40}}},
           {"total_logged": 100, "cow_era": {"picks_def": "x", "picks": {"n": 22, "w": 14}, "model": {"n": 90, "w": 39}}}))
 
+_mclv = PL.merge_record(
+    dict(_ship, clv_tab={"definition": None, "n_rated": 1788}),
+    dict(_fresh, pending=_ship["pending"],
+         cow_era=dict(_fresh["cow_era"], pending_picks=10),
+         clv_tab={"definition": PL.CLV_DEFINITION, "n_rated": 900}))
+check("merge: CLV definition change publishes fresh CLV panel, archive kept",
+      _mclv is not None and _mclv["clv_tab"]["n_rated"] == 900
+      and _mclv["total_logged"] == 1793)
+
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
