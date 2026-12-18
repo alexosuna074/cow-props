@@ -1,4 +1,9 @@
-/* Cow Props v4 redesign overlay (Dec 18, 2026).
+/* Cow Props v4 redesign overlay (Dec 18, 2026; v4d visual-parity pass
+   Dec 18 ~2:46 AM ET: the Picks front is rendered BY this overlay -
+   record strip, picks slide, market tabs, compact rows - so the old
+   bulky Picks panels/cards never dominate the first screen. Detail
+   still opens the full card via data-open. Other views keep their
+   renderers, densified by cow-v4.css.
    Loaded AFTER app.js. No app.js/custom.js edits: this file wraps the
    global render()/renderSlip(), injects the 5-tab bottom nav, the Picks
    slide + record strip, move/countdown/injury chips, the stats-only
@@ -13,7 +18,7 @@
 (function () {
   'use strict';
   if (typeof S === 'undefined' || typeof render !== 'function') return;
-  var V4 = {matchups: false, mstat: null, msort: 'easy', mq: ''};
+  var V4 = {matchups: false, mstat: null, msort: 'easy', mq: '', pstat: 'all'};
   var $1 = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var E = function (x) { return typeof esc === 'function' ? esc(x) : String(x == null ? '' : x); };
@@ -128,9 +133,13 @@
       }).join('');
       topIn.appendChild(more);
     }
+    var q = $1('#q');
+    if (q) q.placeholder = 'Search player…';
     updateNav();
   }
   function updateNav() {
+    if (document.body && document.body.classList)
+      document.body.classList.toggle('v4-picks', !V4.matchups && S.view === 'top');
     var on = activeTab();
     $$('.v4nav [data-v4nav]').forEach(function (b) {
       b.classList.toggle('on', b.getAttribute('data-v4nav') === on);
@@ -162,8 +171,8 @@
         (era.presented_all.n - era.presented_all.w) + ' (separate).' : '';
     return '<button type="button" class="v4record" data-view="rec">' +
       '<b>' + pk.w + '-' + (pk.n - pk.w) + '</b><span>' + E(roi) + '</span>' +
-      '<span class="v4rec-sub">Cow picks only — top 8 by score each day, since ' + E(since) +
-      ', graded from official box scores' + (pk.n < 50 ? ' · small sample (' + pk.n + ' graded)' : '') +
+      '<span class="v4rec-sub">Cow picks only, since ' + E(since) +
+      (pk.n < 50 ? ' · small sample (' + pk.n + ' graded)' : '') +
       '.' + E(presented) + ' Tap for Record.</span></button>';
   }
   function slideHtml() {
@@ -200,36 +209,135 @@
         return '<i class="' + (i === 0 ? 'on' : '') + '"></i>';
       }).join('') + '</div></div>';
   }
-  function enhanceTop(view) {
-    /* Hide the singles-first front block and the big grade panel on the
-       Picks front only (both still exist in Cow Cards / Record). */
-    $$('section, .panel', view).forEach(function (el) {
-      var h = $1('h2', el);
-      if (!h) return;
-      var t = h.textContent || '';
-      if (/^Singles first/.test(t) || /Cow Props grade/.test(t)) el.style.display = 'none';
-    });
-    var h1 = $1('h1', view);
-    if (!h1) return;
-    if (!$1('.v4record', view)) {
-      var strip = recordStrip();
-      if (strip) h1.insertAdjacentHTML('afterend', strip);
-    }
-    if (!$1('.v4slide-wrap', view)) {
-      var slide = slideHtml();
-      if (slide) {
-        var anchor = $1('.v4record', view) || h1;
-        anchor.insertAdjacentHTML('afterend', slide);
-        var track = $1('#v4slide', view), dots = $$('.v4dots i', view);
-        if (track && track.addEventListener) track.addEventListener('scroll', function () {
-          var card = track.children[0];
-          if (!card) return;
-          var i = Math.round(track.scrollLeft / (card.offsetWidth + 12));
-          dots.forEach(function (d, j) { d.classList.toggle('on', j === i); });
-        }, {passive: true});
-      }
-    }
+  /* Compact Picks front (draft parity): market tabs + one-line rows.
+     Every field is a real board field; missing DvP/model renders an
+     em dash, never an invented grade. Tap a row = full card (data-open,
+     handled by app.js); + adds to slip (data-slip). */
+  function frontPicks() {
+    var l = L();
+    var ids = (l.picks && l.picks.length) ? l.picks
+      : (l.cow_watch || []).map(function (w) { return w.id; });
+    return {l: l, picks: ids.map(function (id) { return P(id); }).filter(Boolean),
+            watchOnly: !(l.picks && l.picks.length)};
   }
+  function sideDots(p) {
+    /* L10 dots on the PICK side: green = that game hit this side,
+       red = missed, yellow = push. Oldest to newest. */
+    var vals = (p.vals || []).slice(-10);
+    if (!vals.length || p.line == null) return '<span class="v4cs-dim">L10 —</span>';
+    var hits = 0;
+    var dots = vals.map(function (v) {
+      var cls = +v === +p.line ? 'push'
+        : (p.side === 'over' ? +v > +p.line : +v < +p.line) ? 'hit' : 'miss';
+      if (cls === 'hit') hits++;
+      return '<i class="v4cs-dot ' + cls + '" title="' + E(v) + ' vs line ' + E(p.line) + '"></i>';
+    }).join('');
+    return '<span class="v4cs-dots">' + dots + '</span><span class="v4row-hit">' +
+      hits + '/' + vals.length + ' L10</span>';
+  }
+  function gradePill(p) {
+    var a = p.allowed;
+    if (!a || a.rank == null || !a.n)
+      return '<span class="v4cs-pill mid" title="No defense-vs-position data on the board">—</span>' +
+        '<span class="v4row-gsub">no DvP</span>';
+    return '<span class="v4cs-pill ' + muTier(p) + '" title="Matchup grade: DvP rank percentile only">' +
+      muGrade(p) + '</span><span class="v4row-gsub">' + a.rank + '/' + a.n + ' vs ' + E(p.opp) + '</span>';
+  }
+  function pickRow(p, i) {
+    var m = (p.m || {})[p.side] || {};
+    var book = p.best && p.best[p.side] ? p.best[p.side][1] : '';
+    var edge = m.edge != null
+      ? '<span class="' + (m.edge >= 0 ? 'hg' : 'hr') + '">' +
+        (m.edge >= 0 ? '+' : '') + (m.edge * 100).toFixed(1) + ' edge</span>' : '';
+    return '<article class="v4row" data-open="' + E(p.id) + '" tabindex="0" title="Tap for the full card">' +
+      '<div class="v4row-rank">' + (i + 1) +
+        (p.score != null ? '<span>' + E(Math.round(p.score)) + '</span>' : '') + '</div>' +
+      '<span class="v4mu-pic">' + pic(p, 'v4av') + injBadge(p) + '</span>' +
+      '<div class="v4row-main">' +
+        '<div class="v4row-name">' + E(p.player) +
+          '<span class="v4row-team">' + E(p.team) + (p.home ? ' vs ' : ' @ ') + E(p.opp) +
+          (p.pos ? ' · ' + E(p.pos) : '') + '</span></div>' +
+        '<div class="v4row-line ' + E(p.side) + '">' + (p.side === 'over' ? 'Over' : 'Under') + ' ' +
+          N(p.line) + ' ' + E(p.label) + ' <b>' + (m.odds != null ? ODDS(m.odds) : '—') + '</b>' +
+          (book ? '<span class="v4row-book">' + E(book) + '</span>' : '') + '</div>' +
+        '<div class="v4row-dots">' + sideDots(p) + chips(p) + '</div>' +
+      '</div>' +
+      '<div class="v4row-side">' + gradePill(p) +
+        '<span class="v4row-model">' + (m.p != null ? Math.round(m.p * 100) + '% model' : '— model') +
+        (edge ? ' · ' + edge : '') + '</span>' +
+        '<button type="button" class="v4row-add" data-slip="' + E(p.id) +
+          '" aria-label="Add ' + E(p.player) + ' to slip">＋ Slip</button>' +
+      '</div></article>';
+  }
+  function picksFrontHtml() {
+    var f = frontPicks(), l = f.l, picks = f.picks;
+    var up = typeof upcomingGames === 'function' ? upcomingGames(l) : (l.games || []);
+    var slate = up.length && typeof fmtDay === 'function' ? fmtDay(up[0].start) : '';
+    var alerts = '';
+    try { if (typeof alertsBanner === 'function') alerts = alertsBanner(); } catch (e) { alerts = ''; }
+    /* market tabs: All + markets actually among the picks, with counts */
+    var counts = {}, order = [];
+    picks.forEach(function (p) {
+      if (!counts[p.stat]) { counts[p.stat] = 0; order.push(p.stat); }
+      counts[p.stat]++;
+    });
+    if (V4.pstat !== 'all' && !counts[V4.pstat]) V4.pstat = 'all';
+    var label = function (st) {
+      var p0 = picks.filter(function (p) { return p.stat === st; })[0];
+      return (typeof STAT_SHORT !== 'undefined' && STAT_SHORT[st]) || (p0 && p0.label) || st;
+    };
+    var tabs = picks.length
+      ? '<div class="v4ptabs" role="tablist" aria-label="Pick market">' +
+        '<button type="button" role="tab" aria-selected="' + (V4.pstat === 'all') +
+          '" class="v4cs-tab' + (V4.pstat === 'all' ? ' on' : '') +
+          '" data-v4pstat="all">All<span>' + picks.length + '</span></button>' +
+        order.map(function (st) {
+          return '<button type="button" role="tab" aria-selected="' + (V4.pstat === st) +
+            '" class="v4cs-tab' + (V4.pstat === st ? ' on' : '') +
+            '" data-v4pstat="' + E(st) + '">' + E(label(st)) +
+            '<span>' + counts[st] + '</span></button>';
+        }).join('') + '</div>'
+      : '';
+    var shown = V4.pstat === 'all' ? picks
+      : picks.filter(function (p) { return p.stat === V4.pstat; });
+    var rows = shown.length
+      ? '<div class="v4rows">' + shown.map(function (p) {
+          return pickRow(p, picks.indexOf(p));
+        }).join('') + '</div>'
+      : '<div class="empty">' + (picks.length
+          ? 'No Cow picks in this market on this slate.'
+          : 'No leg clears Cow\'s bar on this slate. That is a valid answer: do not force a card.') +
+        '</div>';
+    var watch = '';
+    if (!f.watchOnly && (l.cow_watch || []).length) {
+      watch = '<details class="v4fold"><summary>Watch list · closest to playable (' +
+        l.cow_watch.length + ')</summary><div class="v4rows">' +
+        l.cow_watch.map(function (w, i) {
+          var p = P(w.id); if (!p) return '';
+          return pickRow(p, i).replace('</article>',
+            '<div class="v4row-why">' + E(w.why || '') + '</div></article>');
+        }).join('') + '</div></details>';
+    }
+    var starters = '';
+    try {
+      if (typeof startersPanel === 'function' && S.lg === 'nba')
+        starters = '<details class="v4fold"><summary>Starters</summary>' + startersPanel() + '</details>';
+    } catch (e) { starters = ''; }
+    var more = '<div class="v4more2" aria-label="More sections">' + MORE.map(function (mm) {
+      return '<button type="button" data-view="' + mm[0] + '">' + mm[1] + '</button>';
+    }).join('') + '</div>';
+    return '<div class="v4front-head"><h1>Cow picks</h1><span class="v4front-sub">' +
+        E(slate) + (slate && up.length ? ' · ' : '') +
+        (up.length ? up.length + ' games' : '') +
+        (f.watchOnly && picks.length ? ' · watch list, nothing clears the bar' : '') +
+        ' · tap a row for why</span></div>' +
+      alerts + recordStrip() + slideHtml() + tabs + rows + watch + starters + more +
+      '<p class="sub v4front-foot">Ranked Cow\'s way: role/minutes, injury impact, matchup as a flag, ' +
+      'trend/floor, hit rate, projection gap. Grade pill = DvP rank only. ' +
+      'Singles and cards live in Cow Cards; every market is in Full board / Matchups.</p>';
+  }
+  if (typeof window !== 'undefined')
+    window.COW_V4_PICKS = {html: picksFrontHtml, row: pickRow, front: frontPicks};
 
   /* ---------- pictures + chips on existing cards/legs ---------- */
   function enhanceCards(view) {
@@ -593,7 +701,8 @@
       buildChrome();
       var view = $1('#view');
       if (!view) return;
-      if (!V4.matchups && S.view === 'top') enhanceTop(view);
+      var fresh = $1('#fresh');
+      if (fresh && fresh.innerHTML) fresh.innerHTML = fresh.innerHTML.replace(/<br\s*\/?>/gi, ' · ');
       enhanceCards(view);
       enhanceSlip();
       updateNav();
@@ -601,6 +710,28 @@
   }
   var origRender = render;
   render = function () {
+    if (!V4.matchups && S.view === 'top' && S.lg !== 'ucl' && D.lg[S.lg]) {
+      try {
+        if (typeof renderChrome === 'function') renderChrome();
+        if (typeof renderSlip === 'function') renderSlip();
+        var pv = $1('#view');
+        if (pv) pv.innerHTML = picksFrontHtml();
+        var pf = $1('#sources');
+        if (pf && typeof sources === 'function') pf.innerHTML = sources();
+        if (typeof mobileTune === 'function') mobileTune();
+        var track = $1('#v4slide', pv), dots = $$('.v4dots i', pv);
+        if (track && track.addEventListener) track.addEventListener('scroll', function () {
+          var card = track.children[0];
+          if (!card) return;
+          var i = Math.round(track.scrollLeft / (card.offsetWidth + 10));
+          dots.forEach(function (d, j) { d.classList.toggle('on', j === i); });
+        }, {passive: true});
+        enhance();
+        return;
+      } catch (e) {
+        if (window.console) console.warn('cow-v4 picks front failed, falling back:', e && e.message);
+      }
+    }
     if (V4.matchups) {
       try {
         if (typeof renderChrome === 'function') renderChrome();
@@ -637,6 +768,8 @@
       render(); window.scrollTo(0, 0);
       return;
     }
+    var pstat = t.closest('[data-v4pstat]');
+    if (pstat) { V4.pstat = pstat.getAttribute('data-v4pstat') || 'all'; render(); return; }
     var stat = t.closest('[data-v4stat]');
     if (stat) { V4.mstat = stat.getAttribute('data-v4stat'); render(); return; }
     var msort = t.closest('[data-v4msort]');
@@ -679,8 +812,9 @@
     }, 150);
   });
   document.addEventListener('keydown', function (e) {
-    if (!V4.matchups || (e.key !== 'Enter' && e.key !== ' ')) return;
-    var row = e.target && e.target.closest ? e.target.closest('tr.v4cs-row[data-open]') : null;
+    if ((e.key !== 'Enter' && e.key !== ' ')) return;
+    var row = e.target && e.target.closest
+      ? e.target.closest(V4.matchups ? 'tr.v4cs-row[data-open]' : '.v4row[data-open]') : null;
     if (row && row.click) { e.preventDefault(); row.click(); }
   });
   setInterval(function () {
@@ -688,5 +822,6 @@
       el.textContent = cdText(el.getAttribute('data-v4cd'), el.getAttribute('data-v4lg'));
     });
   }, 30000);
-  enhance();
+  if (!V4.matchups && S.view === 'top' && S.lg !== 'ucl') render();
+  else enhance();
 })();
