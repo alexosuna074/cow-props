@@ -161,7 +161,7 @@ document.addEventListener('click', e => {
     else if (d.pbmk) { PB.mk = PB.mk.includes(d.pbmk) ? PB.mk.filter(x => x !== d.pbmk) : PB.mk.concat(d.pbmk); PB.built = true; }
     else if (d.pbswap) { const [i, id] = d.pbswap.split('|'), r = pbResult(); r.legs[+i] = effProps().find(x => x.id === id) || r.legs[+i]; PB.pick = r.legs.map(p => p.id); }
     else if ('pbslip' in d) {
-      pbResult().legs.forEach(p => { if (!SLIP.legs.some(x => x.lg === S.lg && x.id === p.id && x.side === p.side)) SLIP.legs.push({lg: S.lg, id: p.id, side: p.side}); });
+      pbResult().legs.forEach(p => { if (!SLIP.legs.some(x => x.lg === S.lg && x.id === p.id && x.side === p.side)) SLIP.legs.push({lg: S.lg, id: p.id, side: p.side, line: p.line, odds: p.m[p.side].odds, player: p.player, label: p.label, team: p.team, opp: p.opp, home: p.home, game: p.game, start: p.start}); });
       saveSlip(); renderSlip(); toast('Parlay added to your slip.'); return;
     } else if ('pbcopy' in d) {
       const txt = pbResult().legs.map(p => `${p.player} ${p.side} ${num(p.line)} ${p.label} (${p.team} ${p.home ? 'vs' : '@'} ${p.opp}) ${fmtOdds(p.m[p.side].odds)}`).join('\n');
