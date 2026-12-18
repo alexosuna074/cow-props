@@ -381,3 +381,30 @@ def main(build_league):
     if gen:                                  # tiny file the page checks before downloading the big data.js
         vt = APP / "version.json.tmp"; vt.write_text(json.dumps({"generated": gen})); os.replace(vt, APP / "version.json")
     print("wrote", APP / "data.js", round((APP / "data.js").stat().st_size / 1e6, 1), "MB")
+    # History wiring (Dec 18 v4): regenerate tonight's h2h/similar file on
+    # every board build so it can never sit on a stale slate; refresh the
+    # 5-year players file when its stamp is missing or >7 days old.
+    # NOTE: workflow commit step must include history-*.js for CI builds
+    # to publish these (PAT cannot edit workflow files); Muse crons push
+    # them via push-file after dispatch until then.
+    try:
+        import build_history_tonight as _bht
+        _bht.main()
+    except Exception as _e:
+        print(f"history-tonight regen failed (keeping previous): {_e}")
+    try:
+        import re as _re
+        _hp = APP / "history-players.js"
+        _gen = None
+        if _hp.exists():
+            _m = _re.search(r'"generated":\s*"([^"]+)"', _hp.read_text()[:2000])
+            _gen = _m.group(1) if _m else None
+        _stale = True
+        if _gen:
+            _stale = (dt.datetime.now(dt.timezone.utc)
+                      - dt.datetime.fromisoformat(_gen)).days >= 7
+        if _stale:
+            import build_history_players as _bhp
+            _bhp.main()
+    except Exception as _e:
+        print(f"history-players regen failed (keeping previous): {_e}")
