@@ -41,19 +41,49 @@ const logo = t => `<img class="lg" src="${TEAM_LOGO(S.lg, t)}" alt="" onerror="t
 
 /* ---------------------------------------------------------------- slip */
 /* a slip leg keeps its own league stamp, so switching the NBA/NFL toggle never re-labels or loses legs */
-function slipLegs() { return SLIP.legs.map(x => { const p = (IDX[x.lg] || {byId: {}}).byId[x.id]; return p ? {p, side: x.side, lg: x.lg} : null; }).filter(Boolean); }
+/* Slip integrity (Dec 18 v4): a leg is priced at (1) your typed my-book
+   number if entered, else (2) the line/odds stored when you added it,
+   else (3) current board. Board moves are flagged, never silently
+   repriced; legs that leave the board stay visible as missing, never
+   silently dropped. Copy/share/log all read slipLegs(), so they inherit
+   the typed/stored number. */
+function slipLegs() {
+  return SLIP.legs.map(x => {
+    const raw = (IDX[x.lg] || {byId: {}}).byId[x.id];
+    if (!raw) return {missing: true, x, side: x.side, lg: x.lg,
+      p: {id: x.id, player: x.player || x.id, label: x.label || '', team: x.team || '', opp: x.opp || '',
+          home: x.home, line: x.line, game: x.game, start: x.start, m: {[x.side]: {odds: x.odds, p: 0}}}};
+    let p = raw;
+    const typed = typeof MB !== 'undefined' && MB.legs && MB.legs[x.id] && MB.legs[x.id].line != null;
+    if (typed && typeof mbApply === 'function') { try { p = mbApply(Object.assign({}, raw, {side: x.side})); } catch (e) { p = raw; } }
+    const boardLine = raw.line, boardOdds = raw.m[x.side] && raw.m[x.side].odds;
+    const useLine = typed ? p.line : (x.line != null ? x.line : boardLine);
+    const useOdds = typed ? (p.m[x.side] && p.m[x.side].odds) : (x.odds != null ? x.odds : boardOdds);
+    const changed = !typed && x.line != null && (+x.line !== +boardLine || (x.odds != null && +x.odds !== +boardOdds));
+    const eff = Object.assign({}, p, {line: useLine,
+      m: Object.assign({}, p.m, {[x.side]: Object.assign({}, p.m[x.side], {odds: useOdds})})});
+    return {p: eff, side: x.side, lg: x.lg, x, typed: !!typed, changed,
+      wasLine: x.line, wasOdds: x.odds, boardLine, boardOdds,
+      offBook: !!(p.off || (p.mb && p.mb.off))};
+  });
+}
 const legKey = (lg, id, side) => [lg, id, side].join('|');
 function renderSlip() {
-  const legs = slipLegs(), box = $('#slip');
-  $('#slipbtn').textContent = 'Slip' + (legs.length ? ' · ' + legs.length : '');
-  if (!legs.length) { box.innerHTML = '<div class="empty" style="padding:10px 0">' + cowMark(34) + '<div>Your slip is empty. Add legs from any card.</div></div>'; return; }
+  const allLegs = slipLegs(), legs = allLegs.filter(l => !l.missing), box = $('#slip');
+  $('#slipbtn').textContent = 'Slip' + (allLegs.length ? ' · ' + allLegs.length : '');
+  if (!allLegs.length) { box.innerHTML = '<div class="empty" style="padding:10px 0">' + cowMark(34) + '<div>Your slip is empty. Add legs from any card.</div></div>'; return; }
   let dec = 1, prob = 1; const games = {};
   legs.forEach(({p, side}) => { const m = p.m[side]; dec *= decimal(m.odds); prob *= m.p; games[p.game] = (games[p.game] || 0) + 1; });
   if (legs.length > 1) prob = corrJoint(legs).adj;      // correlation-adjusted, not the product
   const corr = Object.values(games).some(n => n > 1), st = SLIP.stake, ev = prob * st * (dec - 1) - (1 - prob) * st;
   const am = dec >= 2 ? '+' + Math.round((dec - 1) * 100) : '-' + Math.round(100 / (dec - 1));
-  box.innerHTML = legs.map(({p, side, lg}) => `<div class="leg"><span class="sidebadge ${side === 'over' ? 'o' : 'u'}">${side.toUpperCase()}</span><div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)} · model ${Math.round(p.m[side].p * 100)}%</s>${corrBadge(p, legs)}</div><b class="odds">${fmtOdds(p.m[side].odds)}</b><button class="x2" data-unslip="${esc(legKey(lg, p.id, side))}" aria-label="Remove leg">×</button></div>`).join('') +
-    `<div class="ctl"><span class="sub">Stake $</span><input id="stake" type="number" min="1" value="${num(st)}"></div><div class="kv"><div><span class="mono">Combined</span><b>${legs.length > 1 ? am : fmtOdds(legs[0].p.m[legs[0].side].odds)}</b></div><div><span class="mono">Pays</span><b>$${(st * dec).toFixed(2)}</b></div><div><span class="mono">${legs.length > 1 ? 'Chance all hit (adjusted)' : 'Est. true prob'}</span><b>${pct(prob, 1)}</b></div><div><span class="mono">Model EV</span><b class="${ev >= 0 ? 'hg' : 'hr'}">${ev >= 0 ? '+' : '−'}$${Math.abs(ev).toFixed(2)}</b></div></div>` +
+  box.innerHTML = allLegs.map(l => { const {p, side, lg} = l;
+    const flag = l.missing ? '<s class="hr">No longer on the board — kept on your slip at the added number, not repriced or dropped. Remove it before logging.</s>'
+      : l.offBook ? '<s class="hr">Not offered at your book — flagged, not dropped.</s>'
+      : l.typed ? `<s>Your book number ${num(p.line)} ${fmtOdds(p.m[side].odds)} (board ${num(l.boardLine)})</s>`
+      : l.changed ? `<s class="hr">Changed since added: board now ${num(l.boardLine)} ${fmtOdds(l.boardOdds)} — slip keeps your added ${num(l.wasLine)} ${fmtOdds(l.wasOdds)}</s>` : '';
+    return `<div class="leg"><span class="sidebadge ${side === 'over' ? 'o' : 'u'}">${side.toUpperCase()}</span><div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)}${l.missing ? '' : ' · model ' + Math.round(p.m[side].p * 100) + '%'}</s>${flag}${l.missing ? '' : corrBadge(p, legs)}</div><b class="odds">${fmtOdds(p.m[side].odds)}</b><button class="x2" data-unslip="${esc(legKey(lg, p.id, side))}" aria-label="Remove leg">×</button></div>`; }).join('') +
+    (legs.length ? `<div class="ctl"><span class="sub">Stake $</span><input id="stake" type="number" min="1" value="${num(st)}"></div><div class="kv"><div><span class="mono">Combined</span><b>${legs.length > 1 ? am : fmtOdds(legs[0].p.m[legs[0].side].odds)}</b></div><div><span class="mono">Pays</span><b>$${(st * dec).toFixed(2)}</b></div><div><span class="mono">${legs.length > 1 ? 'Chance all hit (adjusted)' : 'Est. true prob'}</span><b>${pct(prob, 1)}</b></div><div><span class="mono">Model EV</span><b class="${ev >= 0 ? 'hg' : 'hr'}">${ev >= 0 ? '+' : '−'}$${Math.abs(ev).toFixed(2)}</b></div></div>` : '<div class="sub">No legs left on the board to price.</div>') +
     corrBlock(legs, st) +
     '<div class="ctl"><span class="sub">Odds you actually got (optional)</span><input id="betodds" type="number" inputmode="numeric" placeholder="e.g. +264 or -110" style="width:96px"></div><div class="sub" style="margin-top:4px">Prices shown are the best posted per leg; your book may differ, so enter your real odds.</div><button class="chip on" data-logbet style="margin-top:10px">Log this bet</button> <button class="chip" data-clearslip style="margin-top:10px">Clear slip</button>';
   box.insertAdjacentHTML('beforeend', slipExtras(legs));
@@ -242,7 +272,8 @@ function viewDef() {
 
 /* ---------------------------------------------------------------- my bets (what you actually placed) */
 function logBet() {
-  const legs = slipLegs();
+  const allLegs = slipLegs(), legs = allLegs.filter(l => !l.missing);
+  if (allLegs.some(l => l.missing)) { toast('A slip leg is no longer on the board. Remove the flagged leg before logging — nothing was logged or dropped.'); return; }
   if (!legs.length) return;
   const txt = (($('#betodds') || {}).value || '').trim();
   let dec = 1; legs.forEach(({p, side}) => dec *= decimal(p.m[side].odds));
@@ -251,7 +282,7 @@ function logBet() {
     if (!validAmerican(own)) { toast('Odds must be +100 or higher, or -100 or lower (not 0, and nothing between -99 and +99).'); return; }
     dec = decimal(own);
   }
-  BETS.push({t: Date.now(), stake: SLIP.stake, dec, legs: legs.map(({p, side, lg}) => ({lg, id: p.id, player: p.player, label: p.label, side, line: p.line, odds: p.m[side].odds, game: p.game, start: p.start}))});
+  BETS.push({t: Date.now(), stake: SLIP.stake, dec, legs: legs.map(l => ({lg: l.lg, id: l.p.id, player: l.p.player, label: l.p.label, side: l.side, line: l.p.line, odds: l.p.m[l.side].odds, game: l.p.game, start: l.p.start, my_book: !!l.typed, board_line: l.boardLine}))});
   SLIP.legs = []; saveSlip(); saveBets(); renderSlip(); toast('Bet logged. It will be graded automatically after the games.');
 }
 function gradeLeg(l) {
@@ -484,7 +515,7 @@ document.addEventListener('click', e => {
   else if ('exportbets' in d) exportBets();
   else if ('alertsSeen' in d) { markAlertsSeen(); render(); }
   else if ('alerts' in d) { e.preventDefault(); Notification.requestPermission().then(() => renderChrome()); }
-  else if (d.slip) { const q = P(d.slip), why = q && slipBlock(S.lg, q); if (why) { toast(why); t.textContent = 'Not added'; } else if (q) { SLIP.legs.push({lg: S.lg, id: d.slip, side: q.side, line: q.line, odds: q.m[q.side].odds}); saveSlip(); renderSlip(); t.textContent = '✓ In slip'; $('#slipwrap').classList.add('show'); } }
+  else if (d.slip) { const q = P(d.slip), why = q && slipBlock(S.lg, q); if (why) { toast(why); t.textContent = 'Not added'; } else if (q) { SLIP.legs.push({lg: S.lg, id: d.slip, side: q.side, line: (typeof MB !== 'undefined' && MB.legs[q.id] && MB.legs[q.id].line != null) ? +MB.legs[q.id].line : q.line, odds: (typeof MB !== 'undefined' && MB.legs[q.id] && MB.legs[q.id].odds != null) ? +MB.legs[q.id].odds : q.m[q.side].odds, player: q.player, label: q.label, team: q.team, opp: q.opp, home: q.home, game: q.game, start: q.start}); saveSlip(); renderSlip(); t.textContent = '✓ In slip'; $('#slipwrap').classList.add('show'); } }
   else if (d.unslip) { const k = SLIP.legs.findIndex(x => legKey(x.lg, x.id, x.side) === d.unslip); if (k >= 0) SLIP.legs.splice(k, 1); saveSlip(); renderSlip(); }
   else if ('clearslip' in d) { SLIP.legs = []; saveSlip(); renderSlip(); }
   else if ('slipbtn' in d) $('#slipwrap').classList.toggle('show');
