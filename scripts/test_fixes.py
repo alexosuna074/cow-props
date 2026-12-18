@@ -462,5 +462,102 @@ check("merge: CLV definition change publishes fresh CLV panel, archive kept",
       _mclv is not None and _mclv["clv_tab"]["n_rated"] == 900
       and _mclv["total_logged"] == 1793)
 
+
+# Union-by-id record population (Dec 18, 2026): aggregates recompute from
+# shipped population UNION fresh log by (lg,id,side); corrections publish
+# from a smaller log, presented legs never drop/demote/duplicate.
+def _leg(i, result="win", score=90.0, start="2026-12-16T01:00:00Z", **kw):
+    row = {"lg": "nba", "id": f"nba-1-{i}-points", "side": "over", "start": start,
+           "player": f"P{i}", "label": "Points", "line": 10.5, "odds": -110,
+           "pick_line": 10.5, "pick_odds": -110, "pick_at": "2026-12-15T20:00:00Z",
+           "score": score, "p": 0.6, "full": 0, "is_pick": 1, "result": result,
+           "actual": 15.0 if result == "win" else 5.0,
+           "profit10": 9.09 if result == "win" else -10.0,
+           "graded_at": "2026-12-16T05:00:00Z" if result else None,
+           "reason": None, "band": 90, "tier": 0, "tier_label": "Clean",
+           "fails": "none", "passes": 10, "nfilters": 12}
+    row.update(kw)
+    if result is None:
+        row.update(actual=None, profit10=None, graded_at=None)
+    return row
+
+
+def _rec(rows, total=1000, pending=None, actuals=None):
+    return {"generated": "2026-12-18T00:00:00+00:00", "total_logged": total,
+            "cow_era": PL.cow_era_from_legs(rows), **PL.archive_from_legs(rows),
+            "leg_population": rows, "pending": pending or [],
+            "recent": [r for r in rows if r["result"] and r["is_pick"]],
+            "actuals": actuals or {r["id"]: r["actual"] for r in rows if r["result"]}}
+
+
+# 1. correction in a SMALLER fresh log publishes; shipped legs do not drop
+_ship8 = [_leg(i, "win" if i < 6 else "loss", score=95 - i) for i in range(8)]
+_fresh_corr = [dict(_ship8[0], result="loss", actual=5.0, profit10=-10.0)]
+_mu = PL.merge_record(_rec(_ship8, total=1793), _rec(_fresh_corr, total=900))
+check("union: pick-line correction from smaller log publishes, no leg drops (6-2 -> 5-3, n=8)",
+      _mu is not None and _mu["cow_era"]["picks"]["n"] == 8 and _mu["cow_era"]["picks"]["w"] == 5
+      and _mu["cow_era"]["presented_all"]["n"] == 8 and len(_mu["leg_population"]) == 8)
+# 2. disjoint populations union (shipped day 1 + fresh day 2)
+_day2 = [_leg(100 + i, "win" if i < 3 else "loss", score=95 - i,
+              start="2026-12-17T01:00:00Z") for i in range(4)]
+_mu2 = PL.merge_record(_rec(_ship8[:4]), _rec(_day2, total=900))
+check("union: disjoint shipped+fresh graded picks both count (headline 4+4)",
+      _mu2["cow_era"]["picks"]["n"] == 8 and _mu2["cow_era"]["picks"]["w"] == 7
+      and _mu2["cow_era"]["model"]["n"] == 8 and len(_mu2["leg_population"]) == 8)
+# 3. presented pick demoted to is_pick=0 in fresh log still counts, leaves pending
+_pend_leg = _leg(7, None, score=88.0)
+_mu3 = PL.merge_record(_rec([_pend_leg], pending=[_pend_leg]),
+                       _rec([dict(_pend_leg, result="win", actual=15.0, profit10=9.09,
+                                  graded_at="2026-12-16T05:00:00Z", is_pick=0)], total=900))
+check("union: demoted presented pick (is_pick 1->0 in log) still counts and leaves pending",
+      _mu3["cow_era"]["presented_all"]["n"] == 1 and _mu3["cow_era"]["picks"]["w"] == 1
+      and _mu3["cow_era"]["pending_picks"] == 0 and len(_mu3["pending"]) == 0)
+# 4. opposite sides of the same id are two legs; pending side grades from actual
+_over = _leg(9, None, score=90.0)
+_under = _leg(9, "loss", score=89.0, side="under", actual=15.0)
+_mu4 = PL.merge_record(_rec([_over], pending=[_over]), _rec([_under], total=900))
+check("union: opposite sides same id both count (over grades from actual at pick line)",
+      _mu4["cow_era"]["presented_all"]["n"] == 2 and _mu4["cow_era"]["presented_all"]["w"] == 1
+      and _mu4["cow_era"]["pending_picks"] == 0 and len(_mu4["leg_population"]) == 2)
+# 5. shipped-only leg graded at final line is regraded at pick line
+_stale = _leg(11, "win", actual=16.0, line=15.5, pick_line=16.5)
+_mu5 = PL.merge_record(_rec([_stale]), _rec([_leg(12, "win", start="2026-12-17T01:00:00Z")], total=900))
+_stale_out = [r for r in _mu5["leg_population"] if r["id"] == _stale["id"]][0]
+check("union: shipped-only leg regraded at pick line 16.5, not final line 15.5",
+      _stale_out["result"] == "loss" and _stale_out["profit10"] == -10.0)
+# 6. legacy shipped (no population): incomplete union cannot downgrade 15-7
+_legacy = {"generated": "2026-12-18T00:00:00+00:00", "total_logged": 3000, "graded": 400,
+           "cow_era": {"since": "2026-12-15", "picks_def": "cow_picks_rank_le_8",
+                       "picks": {"n": 22, "w": 15, "roi": 0.213},
+                       "presented_all": {"n": 30, "w": 18}, "card_picks": {"n": 6, "w": 6},
+                       "full_pass": {"n": 2, "w": 1}, "model": {"n": 300, "w": 160},
+                       "graded": 301, "pending_picks": 1},
+           "picks": {"n": 22, "w": 15}, "model": {"n": 400, "w": 210},
+           "pending": [_leg(21, None)], "recent": [_leg(22, "win")], "actuals": {}}
+_mu6 = PL.merge_record(_legacy, _rec([_leg(23, "loss")], total=900))
+check("union: legacy shipped headline 15-7 +21.3% preserved until population covers it",
+      _mu6["cow_era"]["picks"] == {"n": 22, "w": 15, "roi": 0.213}
+      and _mu6["cow_era"]["model"]["n"] == 300 and len(_mu6["leg_population"]) == 3
+      and _mu6["cow_era"]["pending_picks"] == 1)
+# 7. ET slate day for rank (same UTC date, two ET days -> all 9 headline)
+_et = [_leg(30 + i, "win", score=95 - i, start="2026-12-16T04:30:00Z") for i in range(5)] + \
+      [_leg(40 + i, "win", score=95 - i, start="2026-12-16T05:30:00Z") for i in range(4)]
+check("union: headline rank grouped by ET slate day, not UTC",
+      PL.cow_era_from_legs(_et)["picks"]["n"] == 9)
+# 8. graded never un-grades; duplicate keys dedupe; merge is stable
+_mu8 = PL.merge_record(_rec(_ship8), _rec([dict(_ship8[0], result=None, actual=None,
+                                                profit10=None, graded_at=None)], total=900))
+_keys8 = [PL._leg_key(r) for r in _mu8["leg_population"]]
+_mu8b = PL.merge_record(_mu8, _rec(_fresh_corr, total=900))
+check("union: graded leg never un-grades, no duplicate (lg,id,side) keys, stable re-merge",
+      _mu8["cow_era"]["picks"]["n"] == 8 and len(_keys8) == len(set(_keys8))
+      and (_mu8b is None or _mu8b["cow_era"]["picks"]["n"] == 8))
+# 9. odds-unknown presented leg counts in W-L, excluded from ROI
+_carter_like = _leg(50, "win", odds=None, pick_odds=None, profit10=None, score=None)
+_era9 = PL.cow_era_from_legs([_leg(51, "win"), _carter_like])
+check("union: odds-unknown leg in presented W-L, out of ROI, NaN score out of headline",
+      _era9["presented_all"]["n"] == 2 and _era9["presented_all"]["roi_n"] == 1
+      and _era9["picks"]["n"] == 1)
+
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
