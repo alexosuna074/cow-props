@@ -74,7 +74,9 @@ def main():
         teams[t] = {"def_rank": prof[t]["def_rank"],
                     "def_rtg": prof[t]["def_rtg"],
                     "defense": sim["defense"], "style": sim["style"]}
+    import datetime as _dt
     payload = {
+        "generated": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
         "seasons": sorted({f"{int(y)-1}-{str(int(y))[2:]}"
                            for y in rows.season.unique()}),
         "method": ("similar ranked defense: nearest current-season defensive "
