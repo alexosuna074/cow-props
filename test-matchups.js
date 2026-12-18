@@ -52,7 +52,7 @@ for (const f of scripts) {
   catch (e) { errors++; console.log('LOAD FAIL', f, e.message); }
 }
 const M = sandbox.COW_V4_MATCHUPS;
-check('matchups test hook exposed', !!(M && M.pool && M.grade && M.html));
+check('matchups test hook exposed', !!(M && M.pool && M.grade && M.prob && M.html));
 if (!M) { console.log('\n' + errors + ' matchup errors'); process.exit(1); }
 
 /* ---- synthetic pool: ranking, dedupe, exclusions, missing DvP ---- */
@@ -62,6 +62,7 @@ const mk = (pid, player, rank, val, extra) => Object.assign({
   id: 'x-' + pid, pid, player, team: 'AAA', opp: 'BBB', home: true, pos: 'SG',
   stat: 'points', label: 'Points', line: 20.5, game: 1, n_books: 4,
   best: {over: [-110, 'Book'], under: [-110, 'Book']},
+  m: {over: {p: 0.61}, under: {p: 0.37}},
   allowed: rank == null ? null : {rank, n: 30, val, lg: 20},
   vals: [21, 19], avg: {l3: 22, season: 20},
 }, extra || {});
@@ -91,6 +92,14 @@ check('synthetic: dedupe keeps one row, the main line (most books)',
 const hard = M.pool(synth, 'points', true);
 check('synthetic: hardest first reverses the DvP order',
   hard.rows[0].player === 'Toughest' && hard.rows[hard.rows.length - 1].player === 'Softest');
+check('prob: both sides read from real model p, best side labelled',
+  M.prob(mk('p1', 'P1', 20, 22)).over === 0.61 &&
+  M.prob(mk('p1', 'P1', 20, 22)).under === 0.37 &&
+  M.prob(mk('p1', 'P1', 20, 22)).bestSide === 'over' &&
+  M.prob(mk('p2', 'P2', 20, 22, {m: {over: {p: 0.4}, under: {p: 0.58}}})).bestSide === 'under');
+check('prob: missing/invalid model p is null, never invented from price',
+  M.prob(mk('p3', 'P3', 20, 22, {m: undefined})).best === null &&
+  M.prob(mk('p4', 'P4', 20, 22, {m: {over: {p: 1.4}, under: {p: 'x'}}})).best === null);
 check('grade: 30/30 A+, 1/30 F, missing DvP is an em dash (never invented)',
   M.grade(mk('a', 'A', 30, 26)) === 'A+' && M.grade(mk('b', 'B', 1, 14)) === 'F' &&
   M.grade(mk('c', 'C', null, null)) === '—');
@@ -135,15 +144,20 @@ check('rendered rows = full points pool, in ranked order (not top-5)',
 check('easiest section (green) above hardest section (red)',
   html.indexOf('v4cs-sect easy') >= 0 &&
   html.indexOf('v4cs-sect easy') < html.indexOf('v4cs-sect hard'));
-check('columns: line O/U, L10 dots, grade rank x/30, opp allows, trend',
-  html.includes('Line · O/U') && html.includes('L10 over line') &&
+check('columns: line O/U, hit probability, L10 dots, grade rank x/30, opp allows, trend',
+  html.includes('Line · O/U') && html.includes('Hit probability') && html.includes('L10 over line') &&
   html.includes('Matchup grade') && html.includes('Opp allows') && html.includes('Trend L3') &&
   html.includes('v4cs-dot') && /\/30 vs /.test(html));
 check('sort toggle + search filter present',
   html.includes('data-v4msort="easy"') && html.includes('data-v4msort="hard"') &&
-  html.includes('data-v4mq'));
-check('no Cow score/side/verdict leaks into the sheet',
-  !/COW PICK|model chance|score \d|Over \d|Under \d/.test(html));
+  html.includes('data-v4msort="prob"') && html.includes('data-v4mq'));
+check('hit probability: every rendered row shows O and U model % from board p',
+  pts.every(p => { const pr = M.prob(p);
+    return pr.over == null || html.includes('O</i><b>' + Math.round(pr.over * 100) + '%</b>'); }) &&
+  /U<\/i><b>\d+%<\/b>/.test(html) &&
+  html.includes('extra info, not the ranking'));
+check('no Cow score/verdict leaks into the sheet (prob is labelled info only)',
+  !/COW PICK|score \d/.test(html));
 
 /* NFL sheet ranks out of 32; UCL stays an honest empty state. */
 if (D.lg.nfl && (D.lg.nfl.props || []).length) {
