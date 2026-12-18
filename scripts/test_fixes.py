@@ -448,5 +448,10 @@ check("CLV UI labels definition + sample honestly",
       "C.definition" in (ROOT / "clv.js").read_text()
       and "direction only" in (ROOT / "clv.js").read_text())
 
+check("merge: same-n correction / new CLV fields publish without merge block",
+      not PL._record_needs_merge(
+          {"total_logged": 100, "cow_era": {"picks_def": "x", "picks": {"n": 22, "w": 15}, "model": {"n": 90, "w": 40}}},
+          {"total_logged": 100, "cow_era": {"picks_def": "x", "picks": {"n": 22, "w": 14}, "model": {"n": 90, "w": 39}}}))
+
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
