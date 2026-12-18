@@ -143,5 +143,31 @@ check('watchlist re-baselines silently on source/slate switch',
 check('Mitchell has no team override (stays Cleveland)',
   !/'donovan mitchell'\s*:/.test(sync));
 
+/* Freshness guard (Dec 18, 2026): a same-slate Muse snapshot hours older
+   than the pipeline lines must NOT override them or restamp the footer. */
+const syncRun = (museGen, pipeSnap) => {
+  const sb = {console, Date, Math, JSON};
+  sb.window = sb; sb.globalThis = sb;
+  sb.PROP_DATA = {meta: {generated: '2026-12-18T13:43-05:00',
+      nba_odds_snapshot: pipeSnap, nba_slate_date: '2026-12-18'},
+    lg: {nba: {props: [{id: 'pipe-1'}], games: [], injuries: {}}}};
+  sb.MUSE_BOARD = {generatedAt: museGen, slateDate: '2026-12-18',
+    props: [{id: 'muse-1', player: 'Stale Guy', stat: 'points', line: 8.5,
+      m: {over: {}, under: {}}, vals: [9, 10]}],
+    games: [], injuries: {}};
+  vm.createContext(sb);
+  vm.runInContext(sync, sb, {filename: 'muse-sync.js'});
+  return sb.PROP_DATA;
+};
+const staleOut = syncRun('2026-12-18T15:24:37Z', '2026-12-18T18:43:00Z');
+check('stale Muse snapshot ignored when pipeline lines are fresher',
+  staleOut.lg.nba.props[0].id === 'pipe-1' &&
+  staleOut.meta.generated === '2026-12-18T13:43-05:00' &&
+  staleOut.meta.nba_odds_snapshot === '2026-12-18T18:43:00Z' &&
+  !staleOut.meta.muse_sync && !!staleOut.meta.muse_sync_stale_ignored);
+const freshOut = syncRun('2026-12-18T18:40:00Z', '2026-12-18T18:43:00Z');
+check('current Muse snapshot still takes over (parity)',
+  freshOut.lg.nba.props[0].id === 'muse-1' && !!freshOut.meta.muse_sync);
+
 console.log(errors ? '\n' + errors + ' alert-guard errors' : '\nAll alert-guard tests pass');
 process.exit(errors ? 1 : 0);
