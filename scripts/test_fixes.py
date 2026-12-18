@@ -335,7 +335,7 @@ _expected_teams = {
     "Julius Randle": "BKN", "Naz Reid": "CHA", "Tyler Herro": "MIL",
     "Bobby Portis": "MIA", "Mikal Bridges": "NY", "Michael Porter Jr.": "NO",
     "Bones Hyland": "MIN", "LaMelo Ball": "MIN", "Anthony Davis": "WSH",
-    "Donovan Mitchell": "MIA", "Caleb Martin": "DAL", "James Harden": "CLE",
+    "Caleb Martin": "DAL", "James Harden": "CLE",
     "Ja Morant": "POR", "DeMar DeRozan": "DEN", "Cameron Johnson": "DEN",
     "LeBron James": "PHI", "Jaylen Brown": "PHI", "Dean Wade": "PHI",
     "Kelly Oubre Jr.": "IND", "Ivica Zubac": "IND"}
@@ -343,6 +343,9 @@ check("team overrides: full Dec 18 roster list (Jr suffixes norm-stripped)",
       all(PCX.team_override(n, today="2026-12-18") == t for n, t in _expected_teams.items()),
       str({n: PCX.team_override(n, today="2026-12-18") for n, t in _expected_teams.items()
            if PCX.team_override(n, today="2026-12-18") != t}))
+check("Donovan Mitchell has NO team override (Alejandro Dec 18: not going to Miami, stays CLE)",
+      PCX.team_override("Donovan Mitchell", today="2026-12-18") is None
+      and "donovan mitchell" not in PCX.TEAM_OVERRIDES)
 check("override registry carries source + 2027-02-11 expiry for every entry",
       all(PCX.OVERRIDE_META.get((kind, k), {}).get("source")
           and PCX.OVERRIDE_META[(kind, k)]["expires"] == "2027-02-11"
@@ -365,7 +368,8 @@ _ms = (ROOT / "muse-sync.js").read_text()
 check("muse-sync mirrors team/position/starter overrides with expiry + pending guard",
       all(s in _ms for s in ("TEAM_OVERRIDES", "POSITION_OVERRIDES",
                              "STARTER_OVERRIDES", "2027-02-11", "pending: true",
-                             "'donovan mitchell': 'MIA'", "'cameron johnson': 'DEN'")))
+                             "'cameron johnson': 'DEN'"))
+      and "'donovan mitchell'" not in _ms)
 _gi = (ROOT / ".gitignore").read_text()
 _ps = (Path(__file__).resolve().parent / "publish_site.sh").read_text()
 check("security: .gitignore covers admin key + server env",
