@@ -131,7 +131,7 @@ document.addEventListener('click', e => {
   if (!c) return;
   c.legs.forEach(l => {
     if (!SLIP.legs.some(x => x.id === l.id && x.side === l.side && x.lg === S.lg))
-      SLIP.legs.push({id: l.id, side: l.side, lg: S.lg});
+      SLIP.legs.push({id: l.id, side: l.side, lg: S.lg, line: l.line, odds: l.odds, player: l.player, label: l.label, team: l.team, opp: l.opp, start: l.start});
   });
   saveSlip(); renderSlip(); b.textContent = 'Added to slip ✓';
 });
