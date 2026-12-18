@@ -24,8 +24,92 @@
      data.js predates the history build. */
   var CH = window.COW_HISTORY || {};
   Object.keys(CH).forEach(function (k) { if (!hist[k]) hist[k] = CH[k]; });
+  /* Roster/role override registry -- mirror of scripts/props_ctx.py
+     (TEAM/POSITION/STARTER_OVERRIDES + OVERRIDE_META; keep in sync).
+     Keys are norm() form (Jr/Sr stripped). Internal team codes
+     (NY/NO/WSH, not NYK/NOP/WAS). Expires 2027-02-11 (trade deadline):
+     after that entries are ignored until re-verified. Sources: Dec 16
+     DEN/LAC trade (Gordon+Nnaji->LAC; Rui/Derrick Jones Jr./Kris Dunn
+     ->DEN, trade-pending Dec 17), muse-board.js/data.js Dec 16-18 +
+     memory roster list Dec 18, Alejandro Dec 16 role corrections
+     (Harden SG, Collins C, Cameron Johnson DEN starter not bench).
+     A team override is APPLIED only when the new team is in tonight's
+     game (then team/opp/home flip before DvP/history); trade-pending
+     (e.g. Mitchell still CLE on the Dec 18 board, override MIA) is
+     annotated pending and team/opp are left uncorrupted. */
+  var OVERRIDE_EXPIRES = '2027-02-11';
+  var TEAM_OVERRIDES = {
+    'aaron gordon': 'LAC', 'zeke nnaji': 'LAC', 'rui hachimura': 'DEN',
+    'derrick jones': 'DEN', 'kris dunn': 'DEN', 'zaccharie risacher': 'DAL',
+    'julius randle': 'BKN', 'naz reid': 'CHA', 'tyler herro': 'MIL',
+    'bobby portis': 'MIA', 'mikal bridges': 'NY', 'michael porter': 'NO',
+    'bones hyland': 'MIN', 'lamelo ball': 'MIN', 'anthony davis': 'WSH',
+    'donovan mitchell': 'MIA', 'caleb martin': 'DAL', 'james harden': 'CLE',
+    'ja morant': 'POR', 'demar derozan': 'DEN', 'cameron johnson': 'DEN',
+    'lebron james': 'PHI', 'jaylen brown': 'PHI', 'dean wade': 'PHI',
+    'kelly oubre': 'IND', 'ivica zubac': 'IND'
+  };
+  var POSITION_OVERRIDES = {'james harden': 'SG', 'john collins': 'C'};
+  var STARTER_OVERRIDES = {'cameron johnson': true};
+  var _etToday = new Date().toLocaleDateString('en-CA', {timeZone: 'America/New_York'});
+  var _ovrActive = _etToday <= OVERRIDE_EXPIRES;
+  var _norm = function (n) {
+    return String(n || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z ]/g, '')
+      .replace(/\b(jr|sr|ii|iii|iv)\b/g, '').replace(/\s+/g, ' ').trim();
+  };
+  var _gamesById = {};
+  (B.games || L.games || []).forEach(function (g) { _gamesById[g.id] = g; });
   B.props.forEach(function (p) {
     p.dates = p.dates || [];
+    p.ctx = p.ctx || {};
+    if (_ovrActive) {
+      var _k = _norm(p.player), _g = _gamesById[p.game];
+      var _to = TEAM_OVERRIDES[_k];
+      if (_to && _to !== p.team) {
+        if (_g && (_to === _g.away || _to === _g.home)) {
+          p.ctx.team_override = {from: p.team, to: _to, applied: true,
+            pending: false, expires: OVERRIDE_EXPIRES};
+          p.opp = _to === _g.home ? _g.away : _g.home;
+          p.home = _to === _g.home;
+          p.team = _to;
+        } else {
+          p.ctx.team_override = {from: p.team, to: _to, applied: false,
+            pending: true, expires: OVERRIDE_EXPIRES};
+        }
+      } else if (_to) {
+        p.ctx.team_override = {to: _to, applied: true, pending: false,
+          expires: OVERRIDE_EXPIRES};
+      }
+      var _pos = POSITION_OVERRIDES[_k];
+      if (_pos && _pos !== p.pos) {
+        p.ctx.pos_override = {from: p.pos, to: _pos, expires: OVERRIDE_EXPIRES};
+        p.pos = _pos; if (p.pos5) p.pos5 = _pos;
+        p.ctx.dvp_pos = _pos; p.ctx.dvp_label = _pos; p.ctx.hybrid = false;
+        p.ctx.shares = {}; p.ctx.shares[_pos] = 1;
+        /* Recompute DvP from the board's own pos_grid for the corrected
+           position -- never leave the stale PG/PF number on the card. */
+        var _grid = (B.pos_grid || L.pos_grid || {})[p.opp] || {};
+        var _cell = (_grid[_pos] || {})[p.stat];
+        if (_cell) {
+          p.allowed = {rank: _cell.rank, n: _cell.n, val: _cell.val, lg: _cell.lg};
+          p.ctx.soft_rank = _cell.rank; p.ctx.soft_n = _cell.n;
+          p.ctx.allowed = _cell.val; p.ctx.lg_allowed = _cell.lg;
+          p.ctx.dvp_blend_note = null;
+        } else {
+          p.ctx.dvp_stale = true; /* no grid cell: flag, do not invent */
+        }
+      }
+      if (_k in STARTER_OVERRIDES) {
+        if (p.ctx.starter_share == null && p.starting != null)
+          p.ctx.starter_share = p.starting ? 1 : 0;
+        p.ctx.starter_share_hist = p.ctx.starter_share;
+        p.ctx.starter = STARTER_OVERRIDES[_k];
+        p.ctx.starter_share = p.ctx.starter ? 1 : 0;
+        p.ctx.starter_override = true;
+        p.starting = p.ctx.starter;
+      }
+    }
     var hp = hist[p.pid + '|' + p.stat + '|' + p.opp];
     if (hp) { p.h2h = hp.h2h; p.similar = hp.similar; p.ctx = p.ctx || {}; var coh = (hp.ctx && hp.ctx.cohort) || hp.cohort; if (coh) p.ctx.cohort = coh; }
     if (!p.h2h) p.h2h = {vals: []};
@@ -38,22 +122,8 @@
     }
     if (!p.ladder) p.ladder = [];
     p.q = !!p.q;
-    p.ctx = p.ctx || {};
     if (!p.ctx.pm && p.pm) p.ctx.pm = p.pm;
     if (p.ctx.starter_share == null && p.starting != null) p.ctx.starter_share = p.starting ? 1 : 0;
-    /* Starter overrides (Alejandro Dec 16, 2026: "Cameron Johnson is not
-       bench"). Mirrors STARTER_OVERRIDES in scripts/props_ctx.py so a
-       stale Muse snapshot cannot keep showing him as bench/rotation;
-       the pipeline board build applies the same override at the source. */
-    var STARTER_OVERRIDES = {'cameron johnson': true};
-    var _sk = String(p.player || '').trim().toLowerCase();
-    if (_sk in STARTER_OVERRIDES) {
-      p.ctx.starter_share_hist = p.ctx.starter_share;
-      p.ctx.starter = STARTER_OVERRIDES[_sk];
-      p.ctx.starter_share = p.ctx.starter ? 1 : 0;
-      p.ctx.starter_override = true;
-      p.starting = p.ctx.starter;
-    }
     ['over', 'under'].forEach(function (side) {
       var m = p.m && p.m[side]; if (!m) return;
       var chips = (m.F || []).concat(m.H || []);
