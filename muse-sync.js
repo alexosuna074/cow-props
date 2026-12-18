@@ -4,13 +4,29 @@
    the pipeline's NBA board before cow-engine judges it, so the website shows
    the same picks, Cow's Play and cards as the Muse version. A stale or
    mismatched snapshot is ignored and the pipeline board stands, labeled by
-   its own timestamp. NFL/UCL/Ask Cow data stay from the pipeline. */
+   its own timestamp. NFL/UCL/Ask Cow data stay from the pipeline.
+   Freshness guard (Dec 18, 2026): slate match alone is NOT enough. That
+   afternoon the workflow pulled fresh 1:43 PM ET lines into data.js, but a
+   10:24 AM ET Muse snapshot (same slate) replaced them and restamped the
+   footer to 10:24, so a successful refresh looked like nothing moved.
+   If the pipeline odds snapshot is more than 30 minutes newer than the
+   Muse snapshot, the Muse sync has missed cycles: ignore it and let the
+   fresher pipeline board stand with its own honest timestamp. When the
+   Muse sync is current again (within 30 min), it takes over as before. */
 (function () {
   'use strict';
   var B = window.MUSE_BOARD, D = window.PROP_DATA;
   if (!B || !D || !D.lg || !D.lg.nba || !B.props || !B.props.length) return;
   var slate = D.meta && D.meta.nba_slate_date;
   if (slate && B.slateDate && String(slate).slice(0, 10) !== B.slateDate) return;
+  var museTs = Date.parse(B.generatedAt || '');
+  var pipeTs = Date.parse((D.meta && (D.meta.nba_odds_snapshot || D.meta.generated)) || '');
+  if (!isNaN(museTs) && !isNaN(pipeTs) && pipeTs - museTs > 30 * 60000) {
+    D.meta.muse_sync_stale_ignored = {generatedAt: B.generatedAt,
+      slateDate: B.slateDate,
+      note: 'Muse snapshot ignored: pipeline lines are fresher; showing pipeline board'};
+    return;
+  }
   var L = D.lg.nba;
   /* Normalize Muse props to the fields web views read (derived, not invented:
      passes/fails counted from the Muse chips themselves). */
