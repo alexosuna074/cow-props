@@ -386,5 +386,67 @@ check("starters: ET date, ESPN abbrev map, all-5 CONFIRMED, cache/in-flight",
                              "__startersInflight", "Promise.all")))
 check("starters: no UTC-date ESPN query left", "getUTCDate" not in _st)
 
+
+# Dec 18 v4 integrity: pick-line grading/regrade, CLV window, append-only
+# presented log, merge corrections, ET rank day, slip/my-book, history wiring
+check("grade at pick line/price, not final line",
+      PL._result_profit(16, 15.5, "over", -110)[0] == "win"
+      and PL._result_profit(16, 16.5, "over", -110)[0] == "loss"
+      and PL._pick_line_odds(pd.Series({"pick_line": 15.5, "pick_odds": 120, "line": 16.5, "odds": -110})) == (15.5, 120))
+check("odds-unknown leg: W-L counts, profit never invented",
+      PL._result_profit(6, 7.5, "under", None)[0] == "win"
+      and pd.isna(PL._result_profit(6, 7.5, "under", None)[1]))
+_clvdf = pd.DataFrame([
+    dict(close_line=21.5, close_at="2026-12-01T00:10:00Z", pick_at="2026-11-30T20:00:00Z", start="2026-12-01T00:30:00Z"),  # valid
+    dict(close_line=21.5, close_at="2026-11-30T18:00:00Z", pick_at="2026-11-30T20:00:00Z", start="2026-12-01T00:30:00Z"),  # pre-pick
+    dict(close_line=21.5, close_at="2026-11-30T10:00:00Z", pick_at="2026-11-30T09:00:00Z", start="2026-12-01T00:30:00Z"),  # >12h before tip
+    dict(close_line=None, close_at=None, pick_at="2026-11-30T20:00:00Z", start="2026-12-01T00:30:00Z")])
+check("CLV counts only last pre-tip close after pick within 12h",
+      list(PL.clv_valid_mask(_clvdf)) == [True, False, False, False]
+      and "12h" in PL.CLV_DEFINITION)
+with tempfile.TemporaryDirectory() as _d:
+    _old_presented = PL.PRESENTED
+    PL.PRESENTED = Path(_d) / "presented_log.csv"
+    _prop = {"id": "nba-1-2-points", "side": "over", "player": "X Y", "stat": "points",
+             "label": "Points", "line": 20.5, "start": "2026-12-19T00:00:00Z",
+             "m": {"over": {"odds": -110}}}
+    import datetime as _dt
+    _t = _dt.datetime(2026, 12, 18, tzinfo=_dt.timezone.utc)
+    _n1 = PL.record_presented("nba", [_prop], {"nba-1-2-points"}, _t)
+    _prop2 = dict(_prop, line=22.5, m={"over": {"odds": -130}})
+    _n2 = PL.record_presented("nba", [_prop2], {"nba-1-2-points"}, _t)
+    _pl = pd.read_csv(PL.PRESENTED)
+    PL.PRESENTED = _old_presented
+    check("presented log is append-only (first line/price kept, no dupes)",
+          _n1 == 1 and _n2 == 0 and len(_pl) == 1 and _pl.line.iloc[0] == 20.5)
+_pl_src = (Path(__file__).resolve().parent / "picks_log.py").read_text()
+check("log_props preserves is_pick on demotion/side flip + records presented",
+      "record_presented(lg, props, pick_ids, t)" in _pl_src
+      and "once presented stays a pick" in _pl_src)
+check("rank day is ET slate date, not UTC",
+      'tz_convert("America/New_York")' in _pl_src and ".dt.date.astype(str)" not in _pl_src)
+check("merge: same-n correction (pick-line regrade) wins over shipped",
+      PL._richer_agg({"n": 22, "w": 14}, {"n": 22, "w": 15})["w"] == 14)
+check("merge: growth with small win drop wins, divergent collapse does not",
+      PL._richer_agg({"n": 30, "w": 13}, {"n": 22, "w": 15})["n"] == 30
+      and PL._richer_agg({"n": 183, "w": 82}, {"n": 178, "w": 100})["n"] == 178)
+_app = (ROOT / "app.js").read_text()
+check("slip: my-book typed > stored > board, changed/missing flagged not dropped",
+      all(x in _app for x in ("typed ? p.line", "Changed since added",
+                              "No longer on the board", "missing: true",
+                              "my_book: !!l.typed")))
+check("slip add sites store line/odds snapshot (app/cards/parlay)",
+      "player: q.player" in _app
+      and "line: l.line, odds: l.odds" in (ROOT / "cow-cards.js").read_text()
+      and "line: p.line, odds: p.m[p.side].odds" in (ROOT / "parlay.js").read_text())
+_po = (Path(__file__).resolve().parent / "props_out.py").read_text()
+_bht = (Path(__file__).resolve().parent / "build_history_tonight.py").read_text()
+check("history wiring: regen on board build, union boards, players stale>7d",
+      "build_history_tonight" in _po and "build_history_players" in _po
+      and '"muse-board.js", "data.js"' in _bht and "COW_HISTORY_META" in _bht)
+check("CLV UI labels definition + sample honestly",
+      "C.definition" in (ROOT / "clv.js").read_text()
+      and "direction only" in (ROOT / "clv.js").read_text())
+
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
