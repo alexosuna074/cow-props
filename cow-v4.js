@@ -2,7 +2,8 @@
    Loaded AFTER app.js. No app.js/custom.js edits: this file wraps the
    global render()/renderSlip(), injects the 5-tab bottom nav, the Picks
    slide + record strip, move/countdown/injury chips, the stats-only
-   Matchups view, and slip sharing. Every number shown comes from the
+   Matchups cheat sheet (ranked DvP table per market), and slip sharing.
+   Every number shown comes from the
    existing board data (p.move / p.seen / p.status / p.allowed /
    window.RECORD); absent fields render nothing, never an invented value.
    Nav mapping: Picks->S.view 'top', Cow Cards->'cards', Ask Cow->'ask',
@@ -12,7 +13,7 @@
 (function () {
   'use strict';
   if (typeof S === 'undefined' || typeof render !== 'function') return;
-  var V4 = {matchups: false, mstat: null};
+  var V4 = {matchups: false, mstat: null, msort: 'easy', mq: ''};
   var $1 = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var E = function (x) { return typeof esc === 'function' ? esc(x) : String(x == null ? '' : x); };
@@ -267,78 +268,241 @@
     });
   }
 
-  /* ---------- Matchups: stats-only DvP ranking ---------- */
-  var NBA_STATS = ['points', 'rebounds', 'assists', 'threes', 'pa', 'pr', 'pra'];
+  /* ---------- Matchups cheat sheet: stats-only DvP ranking ----------
+     PropsMadness-style cheat sheet (Alejandro, Dec 18 2026): one ranked
+     table per market, easiest (softest defense) to hardest. Ranking uses
+     ONLY the board's defense-vs-position fields (p.allowed {rank,n,val,lg}:
+     how much the opponent allows this stat to this position; rank n of n =
+     softest/easiest, rank 1 = toughest). No Cow score, side, projection or
+     verdict is read anywhere in this section, and both over/under prices
+     are shown so no side is implied. Every other column is a real board
+     field (line, best over/under, vals, avg.l3/season, seen/move) or an
+     em dash when the board does not carry it — nothing is invented. */
+  var NBA_STATS = ['points', 'rebounds', 'assists', 'threes', 'pa', 'pr', 'pra', 'ra'];
   var NFL_STATS = ['passing_yards', 'rushing_yards', 'receiving_yards', 'receptions',
                    'carries', 'completions', 'attempts', 'passing_tds',
                    'passing_interceptions', 'rr_yards', 'pr_yards'];
+  var STAT_SHORT = {points: 'Points', rebounds: 'Rebounds', assists: 'Assists',
+    threes: 'Threes', pa: 'Pts+Ast', pr: 'Pts+Reb', pra: 'PRA', ra: 'Reb+Ast'};
+  function muRatio(p) {
+    var a = p && p.allowed;
+    return a && a.val != null && a.lg ? a.val / a.lg : null;
+  }
+  function muPctile(p) {
+    var a = p && p.allowed;
+    if (!a || a.rank == null || !a.n || a.n < 2) return null;
+    return (a.rank - 1) / (a.n - 1); /* 1 = softest defense, 0 = toughest */
+  }
+  /* Letter grade is a label for the DvP rank percentile only (legend in
+     the footer states the cutoffs); it is not a play grade. */
+  function muGrade(p) {
+    var q = muPctile(p);
+    if (q == null) return '—';
+    if (q >= 0.93) return 'A+';
+    if (q >= 0.83) return 'A';
+    if (q >= 0.73) return 'B+';
+    if (q >= 0.63) return 'B';
+    if (q >= 0.53) return 'C+';
+    if (q >= 0.43) return 'C';
+    if (q >= 0.33) return 'D+';
+    if (q >= 0.23) return 'D';
+    return 'F';
+  }
+  function muTier(p) {
+    var q = muPctile(p);
+    if (q == null) return 'mid';
+    return q >= 2 / 3 ? 'easy' : q <= 1 / 3 ? 'hard' : 'mid';
+  }
+  /* One row per player per market. The board publishes main lines only;
+     if a player somehow carries two lines in a market, keep the main one:
+     most books, then the price pair closest to even, then the lower line. */
+  function muMainLine(a, b) {
+    var books = function (p) { return p.n_books != null ? p.n_books : (p.books || []).length; };
+    if (books(b) !== books(a)) return books(b) > books(a) ? b : a;
+    var even = function (p) {
+      var o = p.best && p.best.over && p.best.over[0], u = p.best && p.best.under && p.best.under[0];
+      if (o == null || u == null || typeof impl !== 'function') return 9;
+      return Math.abs(impl(o) - 0.5) + Math.abs(impl(u) - 0.5);
+    };
+    if (even(b) !== even(a)) return even(b) < even(a) ? b : a;
+    return (+b.line || 0) < (+a.line || 0) ? b : a;
+  }
+  /* Ranked pool for one market: upcoming games only (started / off-slate
+     props excluded when the board carries a games list), deduped, and
+     only props with a real DvP rank are ranked — the rest are counted
+     and reported, never assigned a rank. Sort is DvP-only with the
+     player name as the final deterministic tiebreak. */
+  function muPool(l, stat, hardestFirst) {
+    var games = l.games || [];
+    var upIds = {};
+    (typeof upcomingGames === 'function' ? upcomingGames(l) : []).forEach(function (g) { upIds[String(g.id)] = 1; });
+    var byPid = {}, missing = 0, seenMissing = {};
+    (l.props || []).forEach(function (p) {
+      if (p.stat !== stat) return;
+      if (games.length) { if (!upIds[String(p.game)]) return; }
+      else if (p.start && Date.parse(p.start) <= Date.now()) return;
+      var key = p.pid != null && p.pid !== '' ? String(p.pid) : (p.player + '|' + p.team);
+      if (!p.allowed || p.allowed.rank == null || !p.allowed.n) {
+        if (!seenMissing[key]) { seenMissing[key] = 1; missing++; }
+        return;
+      }
+      byPid[key] = byPid[key] ? muMainLine(byPid[key], p) : p;
+    });
+    var dir = hardestFirst ? -1 : 1;
+    var rows = Object.keys(byPid).map(function (k) { return byPid[k]; }).sort(function (a, b) {
+      var d = (b.allowed.rank - a.allowed.rank) ||
+        ((muRatio(b) || 0) - (muRatio(a) || 0)) ||
+        ((b.allowed.val || 0) - (a.allowed.val || 0));
+      if (d) return dir * d;
+      return String(a.player).localeCompare(String(b.player));
+    });
+    return {rows: rows, missing: missing};
+  }
+  function muMoveText(p) {
+    /* Neutral line movement from real fields only (no side is implied). */
+    if (p.seen && p.seen.line != null && p.seen.now != null && +p.seen.line !== +p.seen.now)
+      return 'Line ' + N(p.seen.line) + ' → ' + N(p.seen.now);
+    if (p.move && p.move.open_line != null && p.move.line != null && +p.move.open_line !== +p.move.line)
+      return 'Line ' + N(p.move.open_line) + ' → ' + N(p.move.line);
+    return '';
+  }
+  function muDots(p) {
+    /* Last 10 game values vs the posted line, oldest → newest. Green =
+       cleared the line (over), red = stayed under, yellow = push. This
+       describes the line, it does not pick a side. */
+    var vals = (p.vals || []).slice(-10);
+    if (!vals.length || p.line == null) return '<span class="v4cs-dim">—</span>';
+    var hits = 0;
+    var dots = vals.map(function (v) {
+      var cls = +v > +p.line ? 'hit' : +v < +p.line ? 'miss' : 'push';
+      if (cls === 'hit') hits++;
+      return '<i class="v4cs-dot ' + cls + '" title="' + E(v) + ' vs line ' + E(p.line) + '"></i>';
+    }).join('');
+    return '<span class="v4cs-dots">' + dots + '</span>' +
+      '<span class="v4cs-hit">' + hits + '/' + vals.length + ' · ' +
+      Math.round(hits / vals.length * 100) + '%</span>';
+  }
+  function muTrend(p) {
+    var a = p.avg || {};
+    if (a.l3 == null || a.season == null || !a.season) return '<span class="v4cs-dim">—</span>';
+    var pct = (a.l3 - a.season) / Math.abs(a.season) * 100;
+    var cls = pct >= 5 ? 'up' : pct <= -5 ? 'down' : 'flat';
+    var arrow = pct >= 5 ? '▲' : pct <= -5 ? '▼' : '▬';
+    return '<span class="v4cs-trend ' + cls + '">' + arrow + ' ' +
+      (pct >= 0 ? '+' : '') + pct.toFixed(0) + '%</span>' +
+      '<span class="v4cs-sub2">L3 ' + (+a.l3).toFixed(1) + ' vs szn ' + (+a.season).toFixed(1) + '</span>';
+  }
+  function muRow(p, i) {
+    var a = p.allowed, q = muPctile(p), tier = muTier(p);
+    var over = p.best && p.best.over, under = p.best && p.best.under;
+    var ratioPct = a.val != null && a.lg ? (a.val - a.lg) / a.lg * 100 : null;
+    var barW = ratioPct == null ? 0 : Math.min(100, Math.abs(ratioPct) / 30 * 100);
+    var move = muMoveText(p);
+    return '<tr class="v4cs-row ' + tier + '" data-open="' + E(p.id) + '" tabindex="0" ' +
+      'title="Tap for the full player card">' +
+      '<td class="v4cs-num">' + (i + 1) + '</td>' +
+      '<td class="v4cs-player"><span class="v4cs-player-in"><span class="v4mu-pic">' + pic(p, 'v4av') + injBadge(p) + '</span>' +
+        '<span class="v4cs-pmain"><span class="v4mu-name">' + E(p.player) + '</span>' +
+        '<span class="v4cs-sub2">' + E(p.pos || '—') + ' · ' + E(p.team) +
+          (p.home ? ' vs ' : ' @ ') + E(p.opp) + '</span></span></span></td>' +
+      '<td class="v4cs-line"><b>' + (p.line != null ? N(p.line) : '—') + '</b>' +
+        '<span class="v4cs-sub2">O ' + (over && over[0] != null ? ODDS(over[0]) : '—') +
+          ' · U ' + (under && under[0] != null ? ODDS(under[0]) : '—') + '</span>' +
+        (move ? '<span class="v4cs-move">' + E(move) + '</span>' : '') + '</td>' +
+      '<td class="v4cs-l10">' + muDots(p) + '</td>' +
+      '<td class="v4cs-grade"><span class="v4cs-pill ' + tier + '">' + muGrade(p) + '</span>' +
+        '<span class="v4cs-rank">' + a.rank + '/' + a.n + ' vs ' + E(p.opp) + '</span>' +
+        '<span class="v4cs-bar"><i class="' + tier + '" style="width:' +
+          (q == null ? 0 : Math.round(q * 100)) + '%"></i></span></td>' +
+      '<td class="v4cs-allow">' + (a.val != null
+          ? '<b>' + (+a.val).toFixed(1) + '</b><span class="v4cs-sub2">lg ' +
+            (a.lg != null ? (+a.lg).toFixed(1) : '—') +
+            (ratioPct != null ? ' · <span class="' + (ratioPct >= 0 ? 'hg' : 'hr') + '">' +
+              (ratioPct >= 0 ? '+' : '') + ratioPct.toFixed(1) + '%</span>' : '') + '</span>' +
+            '<span class="v4cs-bar allow"><i class="' + (ratioPct != null && ratioPct < 0 ? 'hard' : 'easy') +
+              '" style="width:' + Math.round(barW) + '%"></i></span>'
+          : '<span class="v4cs-dim">—</span>') + '</td>' +
+      '<td class="v4cs-trendcell">' + muTrend(p) + '</td></tr>';
+  }
   function matchupsHtml() {
-    var head = '<h1>Matchups</h1><div class="v4mu-note"><b>Ranked on stats only — not Cow picks.</b> ' +
-      'Easiest and hardest spots by defense-vs-position allowed stats alone (opponent rank allowing ' +
-      'this stat to this position; highest rank = softest). No model score, projection, hit rate, ' +
-      'price or Cow verdict is used here, and nothing on this tab is a recommendation.</div>';
+    var head = '<h1>Matchups <span class="v4cs-title-sub">cheat sheet</span></h1>' +
+      '<div class="v4mu-note"><b>Ranked on stats only — not Cow picks.</b> ' +
+      'Every market below is one table ranked by defense-vs-position allowed alone: how much ' +
+      'the opponent allows this stat to this position. <b>Rank 30/30 is the softest (easiest) ' +
+      'defense, rank 1/30 the toughest</b> (32/32 and 1/32 in the NFL). No Cow score, side, ' +
+      'projection or verdict is used, and nothing here is a recommendation.</div>';
     if (S.lg === 'ucl' || !D.lg[S.lg]) {
       return head + '<div class="empty">No defense-vs-position prop data for this league on the board. ' +
         'Switch to NBA or NFL for matchup rankings.</div>';
     }
     var l = L();
     var present = {};
-    (l.props || []).forEach(function (p) { present[p.stat] = p.label; });
+    (l.props || []).forEach(function (p) { if (!present[p.stat]) present[p.stat] = p.label; });
     var order = (S.lg === 'nfl' ? NFL_STATS : NBA_STATS).filter(function (s) { return present[s]; });
     Object.keys(present).forEach(function (s) { if (order.indexOf(s) < 0) order.push(s); });
-    if (!order.length) return head + '<div class="empty">No props with matchup data on this slate yet.</div>';
+    if (!order.length) return head + '<div class="empty">No props on this slate yet.</div>';
     if (!V4.mstat || order.indexOf(V4.mstat) < 0) V4.mstat = order[0];
     var stat = V4.mstat;
-    var upIds = {};
-    (typeof upcomingGames === 'function' ? upcomingGames(l) : []).forEach(function (g) { upIds[String(g.id)] = 1; });
-    var seenPid = {}, pool = [];
-    (l.props || []).forEach(function (p) {
-      if (p.stat !== stat || !p.allowed || p.allowed.rank == null) return;
-      if (Object.keys(upIds).length && !upIds[String(p.game)]) return;
-      if (seenPid[p.pid]) return;
-      seenPid[p.pid] = 1; pool.push(p);
+    var hardestFirst = V4.msort === 'hard';
+    var pools = {};
+    order.forEach(function (s) { pools[s] = muPool(l, s, hardestFirst); });
+    var pool = pools[stat];
+    var q = String(V4.mq || '').trim().toLowerCase();
+    var rows = pool.rows.filter(function (p) {
+      if (!q) return true;
+      return (p.player + ' ' + p.team + ' ' + p.opp + ' ' + (p.pos || '')).toLowerCase().indexOf(q) >= 0;
     });
-    var ratio = function (p) { return p.allowed.lg ? p.allowed.val / p.allowed.lg : 1; };
-    var easy = pool.slice().sort(function (a, b) {
-      return b.allowed.rank - a.allowed.rank || ratio(b) - ratio(a) || b.allowed.val - a.allowed.val;
-    }).slice(0, 5);
-    var easyIds = {};
-    easy.forEach(function (p) { easyIds[p.id] = 1; });
-    var hard = pool.slice().sort(function (a, b) {
-      return a.allowed.rank - b.allowed.rank || ratio(a) - ratio(b) || a.allowed.val - b.allowed.val;
-    }).filter(function (p) { return pool.length < 10 || !easyIds[p.id]; }).slice(0, 5);
-    var row = function (p) {
-      var a = p.allowed, pctPos = a.n > 1 ? ((a.rank - 1) / (a.n - 1)) * 100 : 50;
-      return '<button type="button" class="v4mu-row" data-open="' + E(p.id) + '">' +
-        '<span class="v4mu-pic">' + pic(p, 'v4av') + injBadge(p) + '</span>' +
-        '<span class="v4mu-main"><span class="v4mu-name">' + E(p.player) + '</span>' +
-        '<span class="v4mu-sub" style="display:block">' + E(p.pos || '') + ' · ' + E(p.team) +
-          (p.home ? ' vs ' : ' @ ') + E(p.opp) + ' · ' + E(p.opp) + ' allow ' +
-          (a.val != null ? (+a.val).toFixed(1) : '–') + ' ' + E(p.label) + '/g to ' + E(p.pos || '') +
-          's (league avg ' + (a.lg != null ? (+a.lg).toFixed(1) : '–') + ')</span>' +
-        '<span class="v4spec" style="display:block"><i style="left:' + pctPos.toFixed(1) + '%"></i></span>' +
-        '<span class="v4spec-lab"><span>1 toughest</span><span>' + a.n + ' softest</span></span></span>' +
-        '<span class="v4mu-rank"><b>' + (typeof ord === 'function' ? ord(a.rank) : a.rank) + '</b>' +
-        '<span>of ' + a.n + ' vs ' + E(p.opp) + '</span></span></button>';
-    };
-    var col = function (cls, title, sub, rows) {
-      return '<section class="v4mu-col ' + cls + '"><h2>' + title + '</h2>' +
-        '<div class="sub" style="margin-bottom:6px">' + sub + '</div>' +
-        (rows.length ? rows.map(row).join('') : '<div class="empty">No data for this stat yet.</div>') +
-        '</section>';
-    };
-    return head +
-      '<div class="v4mu-chips">' + order.map(function (s) {
-        return '<button type="button" class="chip' + (s === stat ? ' on' : '') +
-          '" data-v4stat="' + E(s) + '">' + E(present[s]) + '</button>';
-      }).join('') + '</div>' +
-      '<div class="v4mu-cols">' +
-        col('easy', 'Easiest matchups', 'Softest defenses for ' + E(present[stat]) + ' at the position.', easy) +
-        col('hard', 'Hardest matchups', 'Toughest defenses for ' + E(present[stat]) + ' at the position.', hard) +
-      '</div>' +
-      '<p class="sub" style="margin-top:12px">Tap a player for his full card. A soft matchup alone ' +
-      'does not make a leg playable — role, minutes, injuries, trend and price still decide that in Cow picks.</p>';
+    var tabs = '<div class="v4cs-tabs" role="tablist" aria-label="Prop market">' + order.map(function (s) {
+      return '<button type="button" role="tab" aria-selected="' + (s === stat) + '" class="v4cs-tab' +
+        (s === stat ? ' on' : '') + '" data-v4stat="' + E(s) + '">' +
+        E(STAT_SHORT[s] || present[s]) + '<span>' + pools[s].rows.length + '</span></button>';
+    }).join('') + '</div>';
+    var controls = '<div class="v4cs-controls">' +
+      '<div class="v4cs-sort" role="group" aria-label="Sort order">' +
+        '<button type="button" class="' + (!hardestFirst ? 'on' : '') + '" data-v4msort="easy">Easiest first</button>' +
+        '<button type="button" class="' + (hardestFirst ? 'on' : '') + '" data-v4msort="hard">Hardest first</button></div>' +
+      '<label class="v4cs-search"><span class="v4cs-sr">Filter players</span>' +
+        '<input type="search" data-v4mq placeholder="Filter player, team, opp, pos…" value="' + E(V4.mq || '') + '" autocomplete="off"></label>' +
+      '</div>';
+    var summary = '<div class="v4cs-summary"><b>' + E(STAT_SHORT[stat] || present[stat]) + '</b> · ' +
+      rows.length + (q ? ' of ' + pool.rows.length : '') + ' players · ' +
+      (hardestFirst ? 'hardest → easiest' : 'easiest → hardest') +
+      (pool.missing ? ' · ' + pool.missing + ' without DvP data, not ranked' : '') + '</div>';
+    if (!pool.rows.length) {
+      return head + tabs + controls + summary +
+        '<div class="empty">No upcoming ' + E(present[stat]) + ' props with defense-vs-position data on this slate yet.</div>';
+    }
+    var body = '', lastTier = null;
+    rows.forEach(function (p, i) {
+      var tier = muTier(p);
+      if (tier !== lastTier) {
+        lastTier = tier;
+        var label = tier === 'easy' ? 'Easiest — softest defenses for ' + (STAT_SHORT[stat] || present[stat]) + ' at the position'
+          : tier === 'hard' ? 'Hardest — toughest defenses for ' + (STAT_SHORT[stat] || present[stat]) + ' at the position'
+          : 'Middle of the pack';
+        body += '<tr class="v4cs-sect ' + tier + '"><td colspan="7">' + E(label) + '</td></tr>';
+      }
+      body += muRow(p, i);
+    });
+    var table = rows.length
+      ? '<div class="v4cs-scroll"><table class="v4cs-table"><thead><tr>' +
+        '<th class="v4cs-num">#</th><th>Player</th><th>Line · O/U</th>' +
+        '<th>L10 over line</th><th>Matchup grade</th><th>Opp allows</th><th>Trend L3</th>' +
+        '</tr></thead><tbody>' + body + '</tbody></table></div>'
+      : '<div class="empty">No players match “' + E(V4.mq) + '” in this market.</div>';
+    return head + tabs + controls + summary + table +
+      '<p class="sub v4cs-foot">How to read it: one row per player (main line only, upcoming games only). ' +
+      'Grade is the DvP rank percentile only — A+ top ~7% softest, F bottom ~23% toughest. ' +
+      '“Opp allows” is the opponent’s per-game allowed to the position vs the league average for that position. ' +
+      'L10 dots are the last 10 game values vs the posted line (green cleared it, red stayed under, yellow push) — ' +
+      'they describe the line, they do not pick a side. Trend is last-3 average vs season average. ' +
+      'Missing board fields show as —. Tap a player for his full card; a soft matchup alone does not make a leg ' +
+      'playable — role, minutes, injuries, trend and price still decide that in Cow picks.</p>';
   }
+  /* Test hook: lets test-matchups.js validate ranking/dedupe against the
+     real board without scraping the rendered table. */
+  if (typeof window !== 'undefined')
+    window.COW_V4_MATCHUPS = {pool: muPool, grade: muGrade, tier: muTier, html: matchupsHtml};
 
   /* ---------- share slip ---------- */
   function slipText() {
@@ -475,6 +639,8 @@
     }
     var stat = t.closest('[data-v4stat]');
     if (stat) { V4.mstat = stat.getAttribute('data-v4stat'); render(); return; }
+    var msort = t.closest('[data-v4msort]');
+    if (msort) { V4.msort = msort.getAttribute('data-v4msort') === 'hard' ? 'hard' : 'easy'; render(); return; }
     var arrow = t.closest('[data-v4slide]');
     if (arrow) {
       var track = $1('#v4slide');
@@ -494,6 +660,29 @@
        Matchups; capture phase so the flag clears before app.js renders. */
     if (V4.matchups && t.closest('[data-view]')) V4.matchups = false;
   }, true);
+  var mqTimer = null;
+  document.addEventListener('input', function (e) {
+    var inp = e.target && e.target.closest ? e.target.closest('[data-v4mq]') : null;
+    if (!inp || !V4.matchups) return;
+    V4.mq = inp.value;
+    /* Debounced: the full sheet is 150+ rows, re-rendering per keystroke
+       lags on phones. Focus + caret are restored after the render. */
+    if (mqTimer) clearTimeout(mqTimer);
+    mqTimer = setTimeout(function () {
+      if (!V4.matchups) return;
+      render();
+      var next = $1('[data-v4mq]');
+      if (next && next.focus) {
+        next.focus();
+        try { next.setSelectionRange(next.value.length, next.value.length); } catch (err) { /* search inputs may reject selection */ }
+      }
+    }, 150);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!V4.matchups || (e.key !== 'Enter' && e.key !== ' ')) return;
+    var row = e.target && e.target.closest ? e.target.closest('tr.v4cs-row[data-open]') : null;
+    if (row && row.click) { e.preventDefault(); row.click(); }
+  });
   setInterval(function () {
     $$('[data-v4cd]').forEach(function (el) {
       el.textContent = cdText(el.getAttribute('data-v4cd'), el.getAttribute('data-v4lg'));
