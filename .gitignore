@@ -13,3 +13,7 @@ picks/
 .bak_*/
 last_update.txt
 last_odds_update.txt
+# secrets: never commit or publish (server admin key / env files)
+server/.admin_key
+*.admin_key
+server/.env*
