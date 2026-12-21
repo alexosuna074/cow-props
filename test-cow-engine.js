@@ -12,7 +12,7 @@ for (const lg of Object.keys(D.lg)) {
   const L = D.lg[lg], byId = {}; L.props.forEach(p => byId[p.id] = p);
   const picks = L.picks.map(id => byId[id]);
   ok(lg + ': no banned player anywhere on board picks/cards',
-    ![...picks, ...L.parlays.flatMap(c => c.legs)].some(x => /Olave|Kuzma/.test(x.player)));
+    ![...picks, ...L.parlays.flatMap(c => c.legs)].some(x => /Kuzma|Clowney|Okongwu/.test(x.player)));
   ok(lg + ': no trigger-fail leg in picks', picks.every(p => p.cow.trigger.passes));
   ok(lg + ': no minutes-risk leg in picks', picks.every(p => !p.cow.minutesRisk));
   ok(lg + ': no steals/blocks leg in picks', picks.every(p => !/steal|block/i.test(p.stat + p.label)));
@@ -69,6 +69,12 @@ function leg(over) {
 }
 let p = leg({player: 'Kyle Kuzma'}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
 ok('banned player is gated even with a great line', p.cow.gates.includes('banned player') && !p.cow.eligible);
+for (const nm of ['Noah Clowney', 'Onyeka Okongwu']) {
+  p = leg({player: nm}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
+  ok(nm + ' banned (Dec 20, 2026)', p.cow.gates.includes('banned player') && !p.cow.eligible);
+}
+p = leg({player: 'Chris Olave'}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
+ok('Chris Olave no longer banned (lifted Dec 20, 2026)', !p.cow.gates.includes('banned player'));
 
 p = leg({}); p.pm = {proj: 18, l10: 20, notes: []}; p.ctx.pm = p.pm;
 let ev = COW.evaluate(p, 'over');
@@ -301,7 +307,8 @@ for (const lg of ['nba', 'nfl']) {
   const usedClean = mk();
   const loud = q => { q.m.over.p = 0.70; q.m.over.edge = 0.08; return q; };
   const banned1 = loud(mk({player: 'Kyle Kuzma'}));
-  const banned2 = loud(mk({player: 'Chris Olave'}));
+  const banned2 = loud(mk({player: 'Noah Clowney'}));
+  const banned3 = loud(mk({player: 'Onyeka Okongwu'}));
   const qLeg = loud(mk()); qLeg.q = true; qLeg.status = {s: 'Questionable', note: 'q'};
   const outLeg = loud(mk()); outLeg.q = false; outLeg.status = {s: 'Out', note: 'out'};
   const mins = loud(mk()); mins.pm = {proj: 18, l10: 20, low: 15, high: 21, notes: []}; mins.ctx.pm = mins.pm;
@@ -309,7 +316,7 @@ for (const lg of ['nba', 'nfl']) {
   const steals = loud(mk({stat: 'steals', label: 'Steals', line: 1.5, proj: 2.5,
     vals: [2, 3, 2, 2, 3, 2, 1, 2, 3, 2],
     avg: {season: 2.2, l10: 2.2, l5: 2.2, l3: 2.3, median: 2}}));
-  const L = applySyn([...clean, usedClean, banned1, banned2, qLeg, outLeg, mins, f1, steals]);
+  const L = applySyn([...clean, usedClean, banned1, banned2, banned3, qLeg, outLeg, mins, f1, steals]);
   const used = {}; used[usedClean.id] = 1;
   const filled = COW.fillTo4(L, [], {used: used});
   const byId = {}; L.props.forEach(p => byId[p.id] = p);
