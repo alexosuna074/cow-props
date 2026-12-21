@@ -54,7 +54,7 @@ every 5-minute poll refresh — and re-judges every prop on both sides:
 - Softened rebound/assist rule: those legs earn their place at 70%+ hit rate
   and 20%+ gap with confirmed minutes, rank below points/threes/combos, and a
   spread of 8.5+ downgrades instead of auto-failing.
-- Hard gates: Chris Olave and Kyle Kuzma never appear; no steals/blocks; no
+- Hard gates: Kyle Kuzma, Noah Clowney, and Onyeka Okongwu never appear (Chris Olave ban lifted Dec 20, 2026); no steals/blocks; no
   cold-shooter unders; tiny lines need a real role; juice worse than -160
   needs +4 pts of edge to pay for it; trigger-fail legs are excluded.
 - Trigger on every leg: "Play 39.5 or lower, drop 40+" — the worst number
