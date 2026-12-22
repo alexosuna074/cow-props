@@ -22,7 +22,7 @@ for (const lg of Object.keys(D.lg)) {
   ok(lg + ': every prop has matchup verdict, trigger text, reason, risk',
     L.props.every(p => p.cow && ['helps', 'neutral', 'fights'].includes(p.cow.matchup.verdict)
       && p.cow.trigger.text && p.cow.reason.length > 40 && p.cow.risk.length > 10));
-  ok(lg + ': edge claims capped at +8 pts', L.props.every(p => Math.abs(p.cow.edge) <= 0.08));
+  ok(lg + ': edge claims capped at +5 pts (Dec 22 calibration)', L.props.every(p => Math.abs(p.cow.edge) <= 0.05));
   ok(lg + ': excluded legs score at most 59',
     L.props.filter(p => p.cow.gates.length).every(p => p.cow.score <= 59));
   const windowCards = L.parlays.filter(c => /^(Early|Mid|Late) card/.test(c.name));
@@ -82,9 +82,9 @@ ok('minutes-risk is a drop, not a keep', ev.gates.some(g => /minutes risk/.test(
 
 p = leg({}); p.allowed = {rank: 1, n: 30, val: 10, lg: 20};
 ev = COW.evaluate(p, 'over');
-ok('tough matchup flags but never vetoes by itself',
-  ev.matchup.verdict === 'fights' && !ev.gates.some(g => /matchup/i.test(g))
-  && ev.chips.find(c => c.id === 'F3').pass === true);
+ok('elite positional defense rank<=6 is a mechanical cut (Dec 20 gate)',
+  ev.matchup.verdict === 'fights' && ev.gates.some(g => /elite positional defense/.test(g))
+  && ev.chips.find(c => c.id === 'F3').pass === false && !ev.eligible);
 
 p = leg({stat: 'rebounds', label: 'Rebounds', line: 4.5, proj: 6.0,
   vals: [6, 5, 7, 6, 5, 6, 7, 5, 6, 6], avg: {season: 5.8, l10: 5.9, l5: 6, l3: 6, median: 6}});
@@ -143,12 +143,12 @@ function injLeg(allowed) {
   return q;
 }
 let goodMu = COW.evaluate(injLeg({rank: 7, n: 30, val: 5.33, lg: 5.82}), 'under');
-ok('injury-minutes under is flagged/docked, not excluded (Murray case)',
-  goodMu.eligible && !goodMu.gates.some(g => /injury-inflated/.test(g))
-  && goodMu.injMin && goodMu.injMin.penalty <= 2 && goodMu.score > 59);
+ok('injury-minutes under flagged/docked and app-only, never headline (Dec 22 overs-only)',
+  !goodMu.eligible && goodMu.app_only && goodMu.gates.some(g => /app-only/.test(g))
+  && goodMu.injMin && goodMu.injMin.penalty <= 2);
 let badMu = COW.evaluate(injLeg({rank: 29, n: 30, val: 7.5, lg: 5.82}), 'under');
 ok('injury-minutes penalty larger when matchup fights the under',
-  badMu.injMin && badMu.injMin.penalty > goodMu.injMin.penalty * 2 && badMu.eligible);
+  badMu.injMin && badMu.injMin.penalty > goodMu.injMin.penalty * 2 && !badMu.eligible);
 
 /* ---- v4 engine regressions (Dec 17 top-8 went 2/8) ---- */
 let seq = 0;
@@ -188,10 +188,9 @@ function failChip(q, side, id) {
   for (let i = 0; i < 5; i++) { const t = mkThrees(); t.m.over.p = 0.68 - i * 0.01; t.m.over.edge = 0.08 - i * 0.005; props.push(t); }
   for (let i = 0; i < 6; i++) { const t = mk(); t.m.over.p = 0.62 - i * 0.005; t.m.over.edge = 0.05 - i * 0.003; props.push(t); }
   const picks = pickProps(applySyn(props));
-  ok('v4 picks: max 1 threes in top 4, max 2 in top 8',
-    picks.length === 8
-    && picks.slice(0, 4).filter(p => p.stat === 'threes').length === 1
-    && picks.filter(p => p.stat === 'threes').length === 2);
+  ok('v5 picks: max 1 threes total in picks list',
+    picks.length === 7
+    && picks.filter(p => p.stat === 'threes').length === 1);
 }
 
 /* Floor + hard protections + dynamic count: only 3 qualify, picks stay 3. */
@@ -232,10 +231,8 @@ function failChip(q, side, id) {
   others.forEach(q => failChip(q, 'over', 'F4')); /* minor fail, score <80 */
   const L = applySyn([regime, ...others]);
   const picks = pickProps(L);
-  ok('v4 regime under: score <=88, rank-capped to pick 3, risk named',
-    regime.cow.regime && !regime.cow.regime.exempt && regime.cow.regime.rankCap === 2
-    && regime.cow.score <= 88 && picks.length === 3 && picks[2] === regime
-    && /Regime-change under ceiling/.test(regime.cow.risk));
+  ok('v5 regime under: app-only, never in picks',
+    regime.cow.app_only && picks.length === 2 && !picks.includes(regime));
 }
 
 /* Trade-pending outs do not count as rotation outs. */
@@ -264,8 +261,8 @@ function failChip(q, side, id) {
   strong.ctx = Object.assign({}, strong.ctx,
     {inj_notes: ['Teammates out: Alpha One, Bravo Two, Charlie Three']});
   const ev = COW.evaluate(strong, 'under');
-  ok('v4 regime under exempt when matchup helps strongly',
-    ev.regime && ev.regime.exempt === true && ev.regime.rankCap === null && ev.score > 88);
+  ok('v5 regime under still app-only even when matchup helps strongly',
+    ev.regime && ev.regime.exempt === true && ev.app_only && !ev.eligible);
 }
 
 /* Stretch labeling: score<90, near floor, and clean non-stretch. */
@@ -345,6 +342,51 @@ for (const lg of ['nba', 'nfl']) {
     && sL.cow_play.stake === 0
     && cL.cow_cards.best.legs.length === 4 && cL.cow_cards.best.stake > 0
     && cL.cow_cards.best.stretch_legs.length === 0);
+}
+
+/* ---- Dec 20 mechanical-cut gate (Dec 22, headline -12.9% ROI) ---- */
+{
+  const under = mkUnder(); const uEv = COW.evaluate(under, 'under');
+  ok('gate: under is app-only, never eligible', uEv.app_only && !uEv.eligible && uEv.mechanical.some(g => /app-only/.test(g)));
+  const gapLeg = mk({line: 20.5, proj: 22, vals: [21,22,23,21,22,23,21,22,23,22]});
+  ok('gate: projection gap under 15% cut', COW.evaluate(gapLeg, 'over').gates.some(g => /under the 15%/.test(g)));
+  const ill = mk(); ill.status = {s: 'Questionable', note: 'illness, limited in practice'};
+  ok('gate: illness/limited practice week cut', COW.evaluate(ill, 'over').gates.some(g => /illness/.test(g)));
+  const bench = mk(); bench.ctx.starter = false; bench.pm = {proj: 27, low: 22, high: 32, notes: []}; bench.ctx.pm = bench.pm;
+  ok('gate: bench role under 28 proj min cut', COW.evaluate(bench, 'over').gates.some(g => /bench role/.test(g)));
+  const crash = mk(); crash.mins = [34,34,33,34,33,22,20];
+  ok('gate: minutes crash cut', COW.evaluate(crash, 'over').gates.some(g => /minutes crash/.test(g)));
+  const reb = mk({stat:'rebounds', label:'Rebounds', line: 5.5, proj: 7,
+    vals:[7,6,8,7,6,7,8,6,7,7], avg:{season:6.9,l10:6.9,l5:7,l3:7,median:7}});
+  reb.allowed = {rank: 20, n: 30, val: 12, lg: 11};
+  ok('gate: rebound-only without extreme exception cut',
+    COW.evaluate(reb, 'over').gates.some(g => /rebound\/assist-only/.test(g)));
+  reb.allowed = {rank: 28, n: 30, val: 14, lg: 11};
+  ok('gate: rebound-only extreme exception (gap/hit/soft/starter) passes',
+    !COW.evaluate(reb, 'over').gates.some(g => /rebound\/assist-only/.test(g)));
+  const ast = mk({stat:'assists', label:'Assists', line: 6.5, proj: 8.5,
+    vals:[8,9,7,8,9,8,7,9,8,8], avg:{season:8.1,l10:8.1,l5:8.2,l3:8,median:8}});
+  ast.allowed = {rank: 28, n: 30, val: 10, lg: 8}; ast.ctx.spread = 9.5;
+  ok('gate: assist leg at spread 8.5+ cut', COW.evaluate(ast, 'over').gates.some(g => /blowout mechanical/.test(g)));
+  const lowThrees = mkThrees({proj: 2.2, line: 1.5, vals:[2,3,2,2,3,2,1,2,3,2],
+    avg:{season:2.2,l10:2.2,l5:2.2,l3:2.3,median:2}});
+  ok('gate: threes without volume cut', COW.evaluate(lowThrees, 'over').gates.some(g => /threes leg without volume/.test(g)));
+  const steals = mk({stat:'steals', label:'Steals', line: 1.5, proj: 2.5,
+    vals:[2,3,2,2,3,2,1,2,3,2], avg:{season:2.2,l10:2.2,l5:2.2,l3:2.3,median:2}});
+  ok('gate: steals headline cut', COW.evaluate(steals, 'over').gates.some(g => /steals\/blocks/.test(g)));
+  /* matchup-first: identical legs, soft unit outranks strong unit */
+  const soft = mk(); soft.allowed = {rank: 29, n: 30, val: 28, lg: 22};
+  const strong = mk(); strong.allowed = {rank: 9, n: 30, val: 19, lg: 22};
+  ok('matchup-first: soft-unit leg scores above strong-unit leg',
+    COW.evaluate(soft, 'over').score > COW.evaluate(strong, 'over').score + 4);
+  /* cards/picks overs-only even when unders score loud */
+  const loudUnders = [mkUnder(), mkUnder(), mkUnder(), mkUnder()];
+  loudUnders.forEach(q => { q.m.under.p = 0.70; q.m.under.edge = 0.08; });
+  const L2 = applySyn([...loudUnders, mk(), mk()]);
+  ok('gate: picks and Best card overs-only, no fill with cut legs',
+    pickProps(L2).every(p => p.side === 'over')
+    && L2.cow_cards.best.legs.every(l => l.side === 'over')
+    && L2.cow_cards.best.legs.length <= 2);
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
