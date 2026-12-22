@@ -22,7 +22,9 @@ for (const lg of Object.keys(D.lg)) {
   ok(lg + ': every prop has matchup verdict, trigger text, reason, risk',
     L.props.every(p => p.cow && ['helps', 'neutral', 'fights'].includes(p.cow.matchup.verdict)
       && p.cow.trigger.text && p.cow.reason.length > 40 && p.cow.risk.length > 10));
-  ok(lg + ': edge claims capped at +5 pts (Dec 22 calibration)', L.props.every(p => Math.abs(p.cow.edge) <= 0.05));
+  ok(lg + ': v6 Final% = 40% model + 60% market, edge/fair/walk-away present', L.props.every(p =>
+    Math.abs(p.cow.final_p - (0.4 * p.cow.model_p + 0.6 * p.cow.market_p)) < 1e-9
+    && p.cow.fair_odds != null && p.cow.walk_away_odds != null && ['A','B','C'].includes(p.cow.confidence)));
   ok(lg + ': excluded legs score at most 59',
     L.props.filter(p => p.cow.gates.length).every(p => p.cow.score <= 59));
   const windowCards = L.parlays.filter(c => /^(Early|Mid|Late) card/.test(c.name));
@@ -43,8 +45,8 @@ for (const lg of Object.keys(D.lg)) {
     L.picks_meta && L.picks_meta.dynamic === true && L.picks_meta.max === 8
     && L.picks_meta.count === picks.length && picks.length <= 8
     && /not manufactured/.test(L.picks_meta.note));
-  ok(lg + ': v4 picks clear p>=55% / edge>=+2 / line>0.5 floor',
-    picks.every(p => p.m[p.side].p >= 0.55 && p.cow.edge >= 0.02 && p.line > 0.5));
+  ok(lg + ': v6 picks clear Final% edge>=5% min / line>0.5 floor, no RECHECK',
+    picks.every(p => p.cow.edge >= 0.05 && p.line > 0.5 && !p.cow.recheck));
   ok(lg + ': v4 picks threes caps (1 top4, 2 top8) and max 3 per game',
     picks.slice(0, 4).filter(p => p.stat === 'threes').length <= 1
     && picks.filter(p => p.stat === 'threes').length <= 2
@@ -105,13 +107,13 @@ ok('trigger reads play/drop like Cow writes it', /Play 39\.5 or lower, drop 40\+
    (Dec 17: 65 NBA props, 0 picks) inherited that player's q/F1/F2/status
    gates, so the "one eligible leg" was not eligible and run 97 failed
    verify. Every gate input is set explicitly here. */
-let soloSrc = leg({player:'Solo Starter',stat:'points',label:'Points',line:20.5,proj:26,vals:[24,25,23,26,24,25,27,24,25,26],avg:{season:25,l10:24.9,l5:25.4,l3:25.7,median:25}});
+let soloSrc = leg({player:'Solo Starter',stat:'points',label:'Points',line:20.5,proj:23.6,sd:9,vals:[18,26,19,25,24,26,19,25,26,24],avg:{season:23.2,l10:23.2,l5:24.6,l3:25,median:24.5}});
 soloSrc.q=false; soloSrc.status=null; soloSrc.steam=null; soloSrc.seen=null;
 /* Pin matchup neutral: inheriting props[0].allowed made the regime-under
    test slate-dependent (Dec 22 first prop had a strong-help under matchup,
    so the regime ceiling was exempt and CI verify failed runs 285-290,
    blocking every data commit). Synthetic legs must not inherit slate data. */
-soloSrc.allowed={rank:15,n:30,val:22,lg:22}; soloSrc.pos='SF'; soloSrc.opp='BBB';
+soloSrc.allowed={rank:25,n:30,val:26,lg:22}; soloSrc.books=[['BookA',110,-130]]; soloSrc.pos='SF'; soloSrc.opp='BBB';
 soloSrc.teammates_out=null;
 soloSrc.pm={proj:32,l10:32,low:29,high:35,notes:[]};
 soloSrc.ctx = Object.assign({}, soloSrc.ctx, {pm:soloSrc.pm, starter:true, starter_share:1,
@@ -119,8 +121,8 @@ soloSrc.ctx = Object.assign({}, soloSrc.ctx, {pm:soloSrc.pm, starter:true, start
 ['over','under'].forEach(s => { const m = soloSrc.m[s]; if (!m) return;
   m.F = (m.F||[]).map(f => ({...f, pass:true, warn:false}));
   m.H = (m.H||[]).map(f => ({...f, pass:true, warn:false})); });
-soloSrc.m.over.odds=-110; soloSrc.m.over.p=0.62; soloSrc.m.over.edge=0.05;
-soloSrc.m.under.odds=-110; soloSrc.m.under.p=0.38; soloSrc.m.under.edge=-0.05;
+soloSrc.m.over.odds=110; soloSrc.m.over.p=0.62; soloSrc.m.over.edge=0.05;
+soloSrc.m.under.odds=-130; soloSrc.m.under.p=0.38; soloSrc.m.under.edge=-0.05;
 const solo = JSON.parse(JSON.stringify(soloSrc));
 const soloD = COW.apply({meta: {}, lg: {nba: {props: [solo], games: [], picks: [], parlays: []}}});
 ok('one eligible leg builds a one-leg Cow Play, no crash',
@@ -160,9 +162,11 @@ function mk(over) {
   return Object.assign(q, over || {});
 }
 function mkThrees(over) {
-  return mk(Object.assign({stat: 'threes', label: '3-Pointers Made', line: 2.5, proj: 3.6,
-    vals: [3, 4, 3, 5, 3, 4, 3, 4, 5, 3],
-    avg: {season: 3.7, l10: 3.7, l5: 3.8, l3: 4, median: 3.5}}, over || {}));
+  const q = mk(Object.assign({stat: 'threes', label: '3-Pointers Made', line: 2.5, proj: 3.4,
+    vals: [3, 2, 4, 2, 3, 5, 2, 3, 4, 3],
+    avg: {season: 3.1, l10: 3.1, l5: 3.4, l3: 3.3, median: 3}}, over || {}));
+  q.m.over.odds = -110; q.m.under.odds = -110; q.books = [['BookA', -110, -110]];
+  return q;
 }
 function mkUnder(over) {
   const q = mk(Object.assign({line: 20.5, proj: 15,
@@ -196,8 +200,8 @@ function failChip(q, side, id) {
 /* Floor + hard protections + dynamic count: only 3 qualify, picks stay 3. */
 {
   const clean = [mk(), mk(), mk()];
-  const pFloor = mk(); pFloor.m.over.p = 0.54;
-  const edgeFloor = mk(); edgeFloor.m.over.edge = 0.015;
+  const pFloor = mk(); pFloor.m.over.odds = -200; pFloor.books = [['BookA', -200, 170]];
+  const edgeFloor = mk(); edgeFloor.m.over.odds = -140; edgeFloor.m.under.odds = 120; edgeFloor.books = [['BookA', -140, 120]];
   const tiny = mkThrees({line: 0.5, proj: 1.2, vals: [1, 1, 0, 1, 2, 1, 0, 1, 1, 2],
     avg: {season: 1, l10: 1, l5: 1, l3: 1.3, median: 1}});
   const qLeg = mk(); qLeg.q = true; qLeg.status = {s: 'Questionable', note: 'q'};
@@ -269,14 +273,13 @@ function failChip(q, side, id) {
 {
   const minor = mk(); failChip(minor, 'over', 'F4');
   const minorEv = COW.evaluate(minor, 'over');
-  const near = mk(); near.m.over.p = 0.56; near.m.over.edge = 0.025;
+  const near = mk(); near.sd = 11; near.m.over.odds = 100; near.m.under.odds = -120; near.books = [['BookA', 100, -120]];
   const nearEv = COW.evaluate(near, 'over');
   const cleanEv = COW.evaluate(mk(), 'over');
   ok('v4 stretch: score<90 and near-floor labeled with reason; clean leg not stretch',
     minorEv.stretch && /below 90/.test(minorEv.stretch_reason)
-    && nearEv.score >= 90 && nearEv.stretch
-    && /near the 55% floor/.test(nearEv.stretch_reason)
-    && /near the \+2 floor/.test(nearEv.stretch_reason)
+    && nearEv.stretch && nearEv.edge >= 0.05 && nearEv.edge < 0.08
+    && /near the 5% min/.test(nearEv.stretch_reason)
     && cleanEv.stretch === false && cleanEv.stretch_reason === null);
 }
 
@@ -303,33 +306,18 @@ for (const lg of ['nba', 'nfl']) {
     && lateCard.legs.length === 0 && /Off-slate/.test(lateCard.empty));
 }
 
-/* fillTo4: never banned/Q/Out/minutes/F1/steals/used; stretch on a clone,
-   shared prop never mutated. */
+/* No filler (Dec 22 standing prompt): fillTo4 never adds sub-threshold legs. */
 {
-  const clean = [mk(), mk(), mk(), mk()];
-  const usedClean = mk();
-  const loud = q => { q.m.over.p = 0.70; q.m.over.edge = 0.08; return q; };
-  const banned1 = loud(mk({player: 'Kyle Kuzma'}));
-  const banned2 = loud(mk({player: 'Noah Clowney'}));
-  const banned3 = loud(mk({player: 'Onyeka Okongwu'}));
-  const qLeg = loud(mk()); qLeg.q = true; qLeg.status = {s: 'Questionable', note: 'q'};
-  const outLeg = loud(mk()); outLeg.q = false; outLeg.status = {s: 'Out', note: 'out'};
-  const mins = loud(mk()); mins.pm = {proj: 18, l10: 20, low: 15, high: 21, notes: []}; mins.ctx.pm = mins.pm;
-  const f1 = loud(mk()); failChip(f1, 'over', 'F1');
-  const steals = loud(mk({stat: 'steals', label: 'Steals', line: 1.5, proj: 2.5,
-    vals: [2, 3, 2, 2, 3, 2, 1, 2, 3, 2],
-    avg: {season: 2.2, l10: 2.2, l5: 2.2, l3: 2.3, median: 2}}));
-  const L = applySyn([...clean, usedClean, banned1, banned2, banned3, qLeg, outLeg, mins, f1, steals]);
-  const used = {}; used[usedClean.id] = 1;
-  const filled = COW.fillTo4(L, [], {used: used});
-  const byId = {}; L.props.forEach(p => byId[p.id] = p);
-  ok('v4 fillTo4: only clean legs, used respected, stretch cloned not mutated',
-    filled.length === 4
-    && filled.every(p => clean.includes(byId[p.id]))
-    && filled.every(p => p.cow.stretch === true && /fill leg/.test(p.cow.stretch_reason))
-    && filled.every(p => p !== byId[p.id] && byId[p.id].cow.stretch === false));
+  const clean = [mk(), mk()];
+  const L = applySyn(clean);
+  const filled = COW.fillTo4(L, clean.slice(), {});
+  ok('v6 no filler: short card stays short, never forced to 4',
+    filled.length === 2 && L.cow_cards.best.legs.length === 2);
+  const none = applySyn([mkUnder(), mkUnder()]);
+  ok('v6 no qualifying: empty picks, no_qualifying state, rejected listed',
+    none.picks.length === 0 && none.no_qualifying === true
+    && none.cow_play.verdict === 'pass' && /no qualifying/.test(none.cow_play.name));
 }
-
 /* Kelly: stretch card stakes 0 with reason; clean card stakes >0. */
 {
   const stretchProps = [mk(), mk(), mk(), mk()];
@@ -389,5 +377,35 @@ for (const lg of ['nba', 'nfl']) {
     && L2.cow_cards.best.legs.length <= 2);
 }
 
+/* ---- v6 standing-prompt gates ---- */
+{
+  const q = mk(); const ev = COW.evaluate(q, 'over');
+  ok('v6 Final% math: 40/60 blend, edge>=5 qualifies, fair+walk-away+confidence',
+    Math.abs(ev.final_p - (0.4 * ev.model_p + 0.6 * ev.market_p)) < 1e-9
+    && ev.edge >= 0.05 && ev.eligible && ev.fair_odds != null
+    && ev.walk_away_odds != null && ['A','B','C'].includes(ev.confidence));
+  const thin = mk(); thin.m.over.odds = -150; thin.m.under.odds = 130; thin.books = [['B', -150, 130]];
+  ok('v6 min edge: thin Final edge gated', COW.evaluate(thin, 'over').gates.some(g => /below 5% min edge/.test(g)));
+  const rec = mk({proj: 30, sd: 5}); rec.m.over.odds = 150; rec.m.under.odds = -180; rec.books = [['B', 150, -180]];
+  ok('v6 RECHECK: model-market >20pp excluded', COW.evaluate(rec, 'over').gates.some(g => /RECHECK/.test(g)));
+  const mu = mk(); mu.allowed = {rank: 15, n: 30, val: 22, lg: 22};
+  ok('v6 bottom-10 matchup required for overs', COW.evaluate(mu, 'over').gates.some(g => /bottom-10/.test(g)));
+  const form = mk({vals: [26, 25, 24, 26, 25, 24, 26, 18, 17, 16]});
+  ok('v6 points form: L3 above line + 70% L10 required', COW.evaluate(form, 'over').gates.some(g => /form filter/.test(g)));
+  const wait = mk(); wait.pm = null; wait.ctx.pm = null;
+  ok('v6 WAIT unclear minutes', COW.evaluate(wait, 'over').gates.some(g => /WAIT/.test(g)));
+  const reb2 = mk({stat:'rebounds', label:'Rebounds', line: 5.5, proj: 7.2,
+    vals:[8,6,9,7,6,8,7,9,6,8], avg:{season:7.4,l10:7.4,l5:7.6,l3:7.7,median:7.5}});
+  reb2.allowed = {rank: 28, n: 30, val: 14, lg: 11};
+  const rebEv = COW.evaluate(reb2, 'over');
+  ok('v6 counting stat uses Poisson/neg-bin model', /Poisson|negative-binomial/.test(rebEv.prob_method));
+  const ast2 = mk({stat:'assists', label:'Assists', line: 6.5, proj: 8.5,
+    vals:[8,9,7,8,9,8,7,9,8,8], avg:{season:8.1,l10:8.1,l5:8.2,l3:8,median:8}});
+  ast2.allowed = {rank: 28, n: 30, val: 10, lg: 8}; ast2.ctx.ast_l10 = 3.2;
+  ok('v6 assist primary-creator proxy', COW.evaluate(ast2, 'over').gates.some(g => /primary creator/.test(g)));
+  const rej = mk(); rej.allowed = {rank: 15, n: 30, val: 22, lg: 22}; const Lr = applySyn([rej, mk()]);
+  ok('v6 rejected closest misses carry failed filter + Final%',
+    Lr.cow_rejected.length >= 1 && Lr.cow_rejected[0].failed && Lr.cow_rejected[0].final_p != null);
+}
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
