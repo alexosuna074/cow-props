@@ -419,9 +419,56 @@ with tempfile.TemporaryDirectory() as _d:
     PL.PRESENTED = _old_presented
     check("presented log is append-only (first line/price kept, no dupes)",
           _n1 == 1 and _n2 == 0 and len(_pl) == 1 and _pl.line.iloc[0] == 20.5)
+# Dec 19, 2026 headline-logging gap regression: the engine presents the
+# opposite side from the pipeline's chosen side (side flip) and the leg
+# must still log as a pick, on the PRESENTED side/price/score. Before the
+# fix presented_pick_ids dropped side mismatches, so a recommended pick
+# could show on the board and never reach the record. Also: a stale-lines
+# refresh logs presented legs only (only_ids) without deleting other rows.
+def _full_prop(pid, side="over"):
+    _m = {s: {"odds": -110 if s == "over" else -105, "p": 0.58, "edge": 0.04,
+               "full": True, "passes": 12, "raw": 0.58, "fair": 0.52,
+               "F": [{"id": "F1", "name": "role", "pass": True}], "H": []}
+          for s in ("over", "under")}
+    return {"id": pid, "side": side, "player": "X Y", "pid": "2", "team": "A",
+            "opp": "B", "stat": "points", "label": "Points", "line": 20.5,
+            "start": "2027-01-01T00:00:00Z", "score": 70.0, "tier": 0,
+            "tier_label": "Clean", "market": "m_pts", "ctx": {"pm": {}},
+            "m": _m, "hit": {s: {"l10": [7, 10]} for s in ("over", "under")},
+            "best": {s: [-110, "Book"] for s in ("over", "under")}}
+with tempfile.TemporaryDirectory() as _d:
+    _old = (PL.LOG, PL.PRESENTED, PL.FIRST)
+    PL.LOG, PL.PRESENTED, PL.FIRST = (Path(_d) / "model_log.csv",
+                                      Path(_d) / "presented_log.csv",
+                                      Path(_d) / "first_seen.csv")
+    try:
+        _flip = _full_prop("nba-1-2-points", side="over")   # pipeline side
+        _other = _full_prop("nba-1-3-points", side="over")
+        PL.log_props("nba", [_flip, _other], {"nba-1-2-points"}, 20261219,
+                     presented={"nba-1-2-points": {"side": "under", "score": 88.0}})
+        _log = pd.read_csv(PL.LOG).set_index("id")
+        _pres = pd.read_csv(PL.PRESENTED)
+        check("side-flipped presented pick logs on presented side/price/score",
+              int(_log.loc["nba-1-2-points", "is_pick"]) == 1
+              and _log.loc["nba-1-2-points", "side"] == "under"
+              and float(_log.loc["nba-1-2-points", "odds"]) == -105
+              and float(_log.loc["nba-1-2-points", "score"]) == 88.0
+              and list(_pres.side) == ["under"])
+        # stale-lines refresh: presented-only logging retains other rows
+        PL.log_props("nba", [_flip], {"nba-1-2-points"}, 20261219,
+                     presented={"nba-1-2-points": {"side": "under", "score": 88.0}},
+                     only_ids={"nba-1-2-points"})
+        _log2 = pd.read_csv(PL.LOG)
+        check("presented-only (stale lines) log retains non-presented rows",
+              set(_log2.id) == {"nba-1-2-points", "nba-1-3-points"})
+    finally:
+        PL.LOG, PL.PRESENTED, PL.FIRST = _old
+_po_src = (Path(__file__).resolve().parent / "props_out.py").read_text()
+check("presented picks are not dropped on engine/pipeline side mismatch",
+      "side_by_id.get" not in _po_src and "presented=" in _po_src)
 _pl_src = (Path(__file__).resolve().parent / "picks_log.py").read_text()
 check("log_props preserves is_pick on demotion/side flip + records presented",
-      "record_presented(lg, props, pick_ids, t)" in _pl_src
+      "record_presented(lg, props, pick_ids, t, presented)" in _pl_src
       and "once presented stays a pick" in _pl_src)
 check("rank day is ET slate date, not UTC",
       'tz_convert("America/New_York")' in _pl_src and ".dt.date.astype(str)" not in _pl_src)
