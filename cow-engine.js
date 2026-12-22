@@ -241,6 +241,17 @@
         '(needs gap >=20%, hit >=70%, DvP rank >=25, starter 30+ proj min, spread <8.5)');
       if (spread >= 8.5) cuts.push('assist/rebound leg at spread ' + fmt(spread) + ' (blowout mechanical cut)');
     }
+    if (side === 'over' && p.lg === 'nba' && a && a.rank != null && a.n >= 20 && a.rank < a.n - 9)
+      cuts.push('matchup not bottom-10: ' + p.opp + ' rank ' + a.rank + ' of ' + a.n +
+        ' softest vs ' + p.pos + ' ' + p.label.toLowerCase() + ' (overs need rank >= ' + (a.n - 9) + ')');
+    if (side === 'over' && (p.stat === 'points' || p.stat === 'rebounds') && (p.vals || []).length >= 5) {
+      var l3v = p.vals.slice(-3), l3a = l3v.reduce(function (x, y) { return x + y; }, 0) / l3v.length;
+      if (!(l3a > p.line) || hr.rate < 0.7)
+        cuts.push('form filter: L3 avg ' + fmt(l3a) + ' vs line ' + fmt(p.line) +
+          ', L10 hit ' + hr.h + '/' + hr.n + ' (points/rebounds overs need L3 above line AND >=70% L10)');
+    }
+    if (p.lg === 'nba' && (!pm || pm.proj == null))
+      cuts.push('WAIT: projected minutes unclear in feed, not a pick');
     if (p.stat === 'threes' && side === 'over' && (p.proj || 0) < 2.6)
       cuts.push('threes leg without volume: projected ' + fmt(p.proj || 0) + ' made (bar 2.6)');
     if (isStealsBlocks(p)) cuts.push('steals/blocks are never carded');
@@ -280,7 +291,8 @@
     var passes = decisive.filter(function (c) { return c.pass === true; }).length;
     var fails = decisive.filter(function (c) { return c.pass === false; });
     var mu = matchup(p, side), trig = trigger(p, side), mr = minutesRisk(p);
-    var edge = clamp(m.edge || 0, -EDGE_CAP, EDGE_CAP);
+    var fm = finalMath(p, side);
+    var edge = fm.edge; /* Final % edge, uncapped; min-edge gate below */
     var l3 = (p.vals || []).slice(-3), l3avg = l3.length ? l3.reduce(function (a, b) { return a + b; }, 0) / l3.length : null;
     var trendOk = l3avg == null ? null : (side === 'over' ? l3avg > p.line : l3avg < p.line);
     var steam = p.steam && p.steam.steam ? 1.5 : 0;         // market moving with us, small credit
@@ -318,6 +330,10 @@
     if (mr && !gates.some(function (g) { return /minutes risk/.test(g); })) gates.push('minutes risk (' + mr + '): a flag here is a drop');
     if (!trig.passes) gates.push('trigger fail at ' + fmt(p.line) + (trig.play != null ? ' (playable ' + fmt(trig.play) + ')' : ''));
     if (m.odds != null && m.odds < -130 && edge < 0.04) gates.push('juice ' + m.odds + ' without +4 pts of edge to pay for it (headline juice cap -130)');
+    if (fm.recheck) gates.push('RECHECK: model ' + Math.round(fm.model_p * 100) + '% vs market ' +
+      Math.round(fm.market_p * 100) + '% differ >20pp, hunt missed news/minutes first');
+    if (edge < 0.05) gates.push('below 5% min edge: Final ' + Math.round(fm.final_p * 100) +
+      '% edge ' + (edge >= 0 ? '+' : '') + r1(edge * 100) + '% at ' + m.odds + ' (fair ' + fm.fair_odds + ')');
     /* Injury-inflated minutes (Alejandro Dec 15, Champagnie; softened
        Dec 17 at his order): an under on a starter whose team is missing 3+
        rotation players can die on minutes alone (30+). But Champagnie's
@@ -350,6 +366,8 @@
       var floorHits = (p.vals || []).slice(-10).filter(function (x) { return x >= 4; }).length;
       if ((p.vals || []).length >= 8 && floorHits < 8) gates.push('assist floor fails: 4+ in only ' + floorHits + '/10 (bar 8/10)');
       if (chips.some(function (c) { return c.id === 'F4' && c.pass === false; })) gates.push('not the clear primary creator: teammate competition splits assists');
+      if (p.ctx && p.ctx.ast_l10 != null && p.ctx.ast_l10 < 5)
+        gates.push('not a clear primary creator: ' + fmt(p.ctx.ast_l10) + ' assists L10 (proxy bar 5+)');
     }
     /* NFL: run game + receptions prioritized (Alejandro Nov 22); passing
        volume legs carry weather risk the feed cannot verify. */
@@ -393,18 +411,22 @@
        the picks floor (p 55%, edge +2). Named reason, no Kelly stake. */
     var stretchReasons = [];
     if (score < 90) stretchReasons.push('score ' + fmt(score) + ' below 90');
-    if (m.p < 0.55) stretchReasons.push('model p ' + Math.round(m.p * 100) + '% below the 55% floor');
-    else if (m.p < 0.57) stretchReasons.push('model p ' + Math.round(m.p * 100) + '% near the 55% floor');
-    if (edge < 0.02) stretchReasons.push('edge ' + (edge >= 0 ? '+' : '') + r1(edge * 100) + ' pts below the +2 floor');
-    else if (edge < 0.03) stretchReasons.push('edge +' + r1(edge * 100) + ' pts near the +2 floor');
+    if (edge < 0.05) stretchReasons.push('edge ' + (edge >= 0 ? '+' : '') + r1(edge * 100) + '% below the 5% min');
+    else if (edge < 0.08) stretchReasons.push('edge +' + r1(edge * 100) + '% near the 5% min');
 
-    return {side: side, score: score, raw: r1(raw), tier: tier, gates: gates, mechanical: gates.filter(function (g) { return /mechanical|app-only|elite positional|rebound\/assist-only|threes leg without|blowout mechanical/.test(g); }), app_only: side === 'under', chips: chips,
+    var conf = (!gates.length && gap >= 0.20 && p.allowed && p.allowed.rank >= 26 && edge >= 0.08) ? 'A'
+      : (!gates.length && edge >= 0.05 && fails.length <= 1) ? 'B' : 'C';
+    return {side: side, score: score, raw: r1(raw), tier: tier, gates: gates,
+      model_p: fm.model_p, market_p: fm.market_p, final_p: fm.final_p,
+      fair_odds: fm.fair_odds, walk_away_odds: fm.walk_away_odds,
+      walk_away_line: trig.play, confidence: conf, recheck: fm.recheck,
+      prob_method: fm.method, push_p: fm.push_p, mechanical: gates.filter(function (g) { return /mechanical|app-only|elite positional|rebound\/assist-only|threes leg without|blowout mechanical/.test(g); }), app_only: side === 'under', chips: chips,
       passes: passes, decisive: decisive.length, fails: fails, matchup: mu, trigger: trig,
       hit: hr, gap: gap, edge: edge, p: m.p, trendOk: trendOk, l3avg: l3avg, minutesRisk: mr,
       injMin: injMin, regime: regime, matesOut: mates,
       stretch: stretchReasons.length > 0,
       stretch_reason: stretchReasons.length ? stretchReasons.join('; ') : null,
-      eligible: !gates.length && edge > 0 && m.p >= 0.5};
+      eligible: !gates.length && edge >= 0.05};
   }
 
   function reason(p, ev) {
@@ -441,11 +463,85 @@
   function decimal(odds) { return odds > 0 ? 1 + odds / 100 : 1 + 100 / -odds; }
   function american(dec) { return dec >= 2 ? Math.round((dec - 1) * 100) : -Math.round(100 / (dec - 1)); }
 
+  /* ---- Dec 22, 2026 standing-prompt method (v6) ----
+     Final % = 40% model + 60% market (both sides, margin removed).
+     Model % recomputed from projection + game-log variance: normal for
+     points/combos, Poisson / negative-binomial (var>mean) for counting
+     stats (rebounds/assists/3PM), blended 70/30 with smoothed L20 hit
+     rate to shrink small samples. Market % = median same-book de-vig
+     across p.books when available, else best-price pair de-vig.
+     Edge = Final% x decimal - 1 (push mass on integer lines excluded
+     from win prob). Min edge 5% props / 3% team; RECHECK when model
+     and market differ >20pp props / >12pp team. */
+  var COUNTING = {rebounds: 1, assists: 1, threes: 1, ra: 1, steals: 1, blocks: 1};
+  function phi(z) { var t = 1 / (1 + 0.2316419 * Math.abs(z));
+    var d = 0.3989422804014327 * Math.exp(-z * z / 2);
+    var pr = d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return z > 0 ? 1 - pr : pr; }
+  function poissonCdf(k, lam) { var term = Math.exp(-lam), sum = term;
+    for (var i = 1; i <= k; i++) { term *= lam / i; sum += term; } return sum; }
+  function negbinCdf(k, mean, variance) { /* size r, prob q: var = mean/q */
+    var q = clamp(mean / variance, 0.02, 0.98), r = mean * q / (1 - q);
+    var term = Math.pow(q, r), sum = term;
+    for (var i = 1; i <= k; i++) { term *= (r + i - 1) / i * (1 - q); sum += term; }
+    return sum; }
+  function modelProb(p, side) {
+    var vals = (p.vals || []).slice(-20), proj = p.proj != null ? p.proj : p.line;
+    var mean = vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : proj;
+    var variance = vals.length > 1
+      ? vals.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / (vals.length - 1) : null;
+    var sd = p.sd || (variance ? Math.sqrt(variance) : Math.max(1, Math.sqrt(Math.max(proj, 1))));
+    sd = Math.max(sd, 0.7);
+    var dist, push = 0, whole = Math.abs(p.line - Math.round(p.line)) < 1e-9;
+    if (COUNTING[p.stat] && p.lg === 'nba') {
+      var k = Math.floor(p.line), lam = Math.max(proj, 0.05);
+      var cdf = (variance && variance > lam && vals.length >= 8)
+        ? negbinCdf(k, lam, variance) : poissonCdf(k, lam);
+      dist = side === 'over' ? 1 - cdf : (whole ? poissonCdf(k - 1, lam) : cdf);
+      if (whole) push = Math.max(0, cdf - poissonCdf(k - 1, lam));
+    } else {
+      dist = side === 'over' ? 1 - phi((p.line - proj) / sd) : phi((p.line - proj) / sd);
+      if (whole) push = Math.max(0, phi((p.line + 0.5 - proj) / sd) - phi((p.line - 0.5 - proj) / sd));
+    }
+    var hits = vals.filter(function (x) { return side === 'over' ? x > p.line : x < p.line; }).length;
+    var emp = vals.length ? (hits + 2.5) / (vals.length + 5) : 0.5;
+    return {p: clamp(0.7 * dist + 0.3 * emp, 0.02, 0.98), dist: dist, push: push,
+      method: COUNTING[p.stat] && p.lg === 'nba'
+        ? (variance && variance > Math.max(proj, 0.05) && vals.length >= 8 ? 'negative-binomial' : 'Poisson')
+        : 'normal'};
+  }
+  function marketProb(p, side) {
+    var pairs = [];
+    (p.books || []).forEach(function (b) {
+      if (Array.isArray(b) && b[1] != null && b[2] != null)
+        pairs.push([b[1], b[2]]); });
+    if (!pairs.length && p.m && p.m.over && p.m.under &&
+        p.m.over.odds != null && p.m.under.odds != null)
+      pairs.push([p.m.over.odds, p.m.under.odds]);
+    if (!pairs.length) return null;
+    var devigs = pairs.map(function (pr) {
+      var io = 1 / decimal(pr[0]), iu = 1 / decimal(pr[1]);
+      return side === 'over' ? io / (io + iu) : iu / (io + iu); }).sort(function (a, b) { return a - b; });
+    return devigs[Math.floor(devigs.length / 2)];
+  }
+  function finalMath(p, side) {
+    var m = p.m[side], mod = modelProb(p, side), mkt = marketProb(p, side);
+    if (mkt == null) mkt = m.fair != null ? m.fair : 1 / decimal(m.odds);
+    var fin = 0.4 * mod.p + 0.6 * mkt;
+    var dec = decimal(m.odds);
+    var edge = fin * (1 - mod.push) * dec + mod.push - 1; /* push returns stake */
+    var needDec = 1.05 / Math.max(fin * (1 - mod.push), 0.01);
+    return {model_p: mod.p, market_p: mkt, final_p: fin, edge: edge,
+      fair_odds: american(1 / Math.max(fin, 0.01)),
+      walk_away_odds: american(needDec), push_p: mod.push,
+      method: mod.method, recheck: Math.abs(mod.p - mkt) > 0.20};
+  }
+
   function buildCard(name, note, legs, minLegs) {
     if (legs.length < (minLegs || 2)) return null;
     var dec = 1, prob = 1, games = {}, teams = {};
     legs.forEach(function (p) {
-      var m = p.m[p.side]; dec *= decimal(m.odds); prob *= m.p;
+      var m = p.m[p.side]; dec *= decimal(m.odds); prob *= (p.cow.final_p != null ? p.cow.final_p : m.p);
       games[p.game] = (games[p.game] || 0) + 1; teams[p.team] = (teams[p.team] || 0) + 1;
     });
     var corr = [];
@@ -457,11 +553,11 @@
       corr: corr.length ? 'Correlation: ' + corr.join(' ') : 'No same-game or same-team stacking on this card.',
       no_repeat: 'No leg repeats across tonight\'s cards.',
       weakest: {player: weakest.player, side: weakest.side, line: weakest.line, label: weakest.label,
-        p: weakest.m[weakest.side].p, why: weakest.cow.risk},
+        p: weakest.cow.final_p, why: weakest.cow.risk},
       legs: legs.map(function (p) {
         var m = p.m[p.side];
         return {id: p.id, player: p.player, side: p.side, line: p.line, label: p.label, odds: m.odds,
-          book: (p.best[p.side] || [])[1] || '', p: m.p, full: m.full, start: p.start,
+          book: (p.best[p.side] || [])[1] || '', p: p.cow.final_p, model_p: p.cow.model_p, market_p: p.cow.market_p, final_p: p.cow.final_p, fair_odds: p.cow.fair_odds, walk_away_odds: p.cow.walk_away_odds, confidence: p.cow.confidence, full: m.full, start: p.start,
           matchup: (p.home ? p.opp + ' @ ' + p.team : p.team + ' @ ' + p.opp),
           cow: {score: p.cow.score, tier: p.cow.tier, matchup: p.cow.matchup.verdict, trigger: p.cow.trigger.text}};
       })};
@@ -526,7 +622,7 @@
       if (p.side !== 'over') return false; /* overs-only headline/cards */
       if (!p.cow || !p.cow.eligible || hardBlocked(p)) return false;
       var m = p.m[p.side];
-      if (!m || m.p < 0.55 || p.cow.edge < 0.02) return false;
+      if (!m || p.cow.final_p < 0.50 || p.cow.edge < 0.05) return false;
       /* volume shooters only for threes overs: projection 2.6+ made */
       if (p.stat === 'threes' && p.side === 'over' && (p.proj || 0) < 2.6) return false;
       var d = etDate(p.start);
@@ -568,7 +664,7 @@
     card.matchup_rank = ranked.map(function (p) { return p.player + ' (' + p.cow.matchup.verdict + ')'; });
     card.legs.forEach(function (l, i) {
       var p = legs[i], m = p.m[p.side];
-      l.edge = Math.round(p.cow.edge * 1000) / 10;
+      l.edge = Math.round(p.cow.edge * 1000) / 10; l.model_p = p.cow.model_p; l.market_p = p.cow.market_p; l.final_p = p.cow.final_p; l.fair_odds = p.cow.fair_odds; l.walk_away_odds = p.cow.walk_away_odds; l.walk_away_line = p.cow.walk_away_line; l.confidence = p.cow.confidence;
       l.score = p.cow.score; l.tier = p.cow.tier;
       l.matchup_rank = ranked.indexOf(p) + 1;
       /* Stretch = score <90 or near/below the p/edge floor, or a fill leg
@@ -610,46 +706,9 @@
     return card;
   }
   function fillTo4(L, legs, opts) {
-    /* Alejandro Dec 15: parlay section always 4-leggers. Strict pool first;
-       if short, fill with the best near-misses and label them stretch.
-       v4 hard line: a fill leg is never banned (Kuzma/Clowney/Okongwu), never
-       Out/questionable, never minutes-risk, never gated, never an F1/F2
-       fail, never steals/blocks, never a tiny line, never off-slate, and
-       never a leg already used on another card (opts.used). Below-floor
-       p/edge is the only relaxation. The stretch flag lives on a clone,
-       so the shared prop (picks, other cards, browse) is never mutated. */
-    opts = opts || {};
-    if (legs.length >= 4) return legs;
-    var have = {}, players = {}, slate = slateDateFor(L);
-    legs.forEach(function (p) { have[p.id] = 1; players[p.pid] = 1; });
-    var relaxed = L.props.filter(function (p) {
-      var d = etDate(p.start);
-      return p.side === 'over' && !have[p.id] && !players[p.pid] && !usedHas(opts, p) &&
-        !hardBlocked(p) && !(slate && d && d !== slate) &&
-        p.m[p.side].odds >= -220;
-    }).sort(function (a, b) { return b.cow.score - a.cow.score; });
-    var threes = legs.filter(function (p) { return p.stat === 'threes'; }).length;
-    while (legs.length < 4) {
-      var idx = -1;
-      for (var i = 0; i < relaxed.length; i++) {
-        var p = relaxed[i];
-        if (players[p.pid] || usedHas(opts, p)) continue;
-        if (p.stat === 'threes' && threes >= 1) continue;
-        if (opts.game && String(p.game) !== String(opts.game)) continue;
-        if (opts.window && tipWindow(p.start) !== opts.window) continue;
-        if (p.cow.regime && !p.cow.regime.exempt && legs.length < 2) continue;
-        idx = i; break;
-      }
-      if (idx < 0) break;
-      var leg = relaxed.splice(idx, 1)[0];
-      var clone = Object.assign({}, leg);
-      clone.cow = Object.assign({}, leg.cow, {stretch: true,
-        stretch_reason: 'fill leg below the strict card pool' +
-          (leg.cow.stretch_reason ? '; ' + leg.cow.stretch_reason : '')});
-      players[leg.pid] = 1;
-      if (leg.stat === 'threes') threes++;
-      legs.push(clone);
-    }
+    /* Dec 22 standing prompt: NO FILLER. Every leg clears min edge alone;
+       cards are short or empty ("no qualifying") rather than filled to 4
+       with sub-threshold/stretch legs. Kept as a no-op for API parity. */
     return legs;
   }
   function buildCowCards(L) {
@@ -659,7 +718,7 @@
       legs.forEach(function (p) { used[p.id] = 1; });
       var c = enrichCard(buildCard(w[1] + ' (' + legs.length + ' legs)',
         'Best legs from the ' + w[0] + ' tips, chosen the chat way. No repeats across windows.', legs), legs, w[0], L);
-      cards.windows.push(c || {kind: w[0], name: w[1], legs: [], empty: 'No leg clears the bar in this window. Watch list below; do not force it.'});
+      cards.windows.push(c || {kind: w[0], name: w[1], legs: [], empty: 'No qualifying legs in this window at 5% min edge. Rejected/watch below; do not force it.'});
     });
     var bestLegs = fillTo4(L, pickLegs(pool, {max: 4}), {});
     cards.best = enrichCard(buildCard('Best of the Night (' + bestLegs.length + ' legs)',
@@ -687,8 +746,8 @@
   function buildCowPlay(L) {
     var pool = cardPool(L);
     var singles = pickLegs(pool, {max: 3, noCap: true});  /* best overall, no forced split (Muse parity) */
-    if (!singles.length) return {verdict: 'pass', name: "Cow's Play: pass tonight",
-      note: 'No leg clears every gate at a playable price. Watch list only; do not force it.',
+    if (!singles.length) return {verdict: 'pass', name: "Cow's Play: no qualifying leg today",
+      note: 'No qualifying leg today at 5% min edge (Final % 40/60). Rejected closest misses below; do not force it.',
       legs: [], stake: 0};
     var top2 = singles.slice(0, 2);
     var twoLeg = top2.length === 2 && top2[0].game !== top2[1].game &&
@@ -699,7 +758,7 @@
       twoLeg ? 'Top two clean legs, different games. Play as the 2-legger or as singles.'
         : singles.length === 1 ? 'Only one leg clears the bar. Play it alone or pass.'
         : 'Best three legs on the board as singles, best overall, no forced split.', legs, 1), legs, 'play', L);
-    if (!card) return {verdict: 'pass', name: "Cow's Play: pass tonight",
+    if (!card) return {verdict: 'pass', name: "Cow's Play: no qualifying leg today",
       note: 'No playable card could be built from the legs that clear the bar. Watch list only; do not force it.',
       legs: [], stake: 0};
     card.verdict = twoLeg ? '2-legger' : singles.length === 1 ? 'one-leg' : 'singles';
@@ -713,7 +772,7 @@
   function apply(D) {
     if (!D || !D.lg) return D;
     D.meta = D.meta || {};
-    D.meta.cow_engine = 'Cow Props v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Kuzma/Clowney/Okongwu; picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
+    D.meta.cow_engine = 'Cow Props v6 Dec 22 2026 standing-prompt method: Final% 40% model (normal points/combos, Poisson/neg-bin counting) + 60% market de-vig both sides, min edge 5% props, RECHECK >20pp, bottom-10 matchup overs, L3+70% L10 points/rebounds, no filler/no forced cards, walk-away + confidence A/B/C, rejected closest misses; plus v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Kuzma/Clowney/Okongwu; picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
     Object.keys(D.lg).forEach(function (lg) {
       var L = D.lg[lg];
       var slateDate = slateDateFor(L, D.meta, lg);
@@ -763,15 +822,30 @@
       picks.forEach(function (p, i) { p.cow.pick_rank = i + 1; });
       L.picks = picks.map(function (p) { return p.id; });
       L.picks_meta = {count: picks.length, max: 8, dynamic: true,
-        slate_date: slateDate, floor: {p: 0.55, edge: 0.02},
+        slate_date: slateDate, floor: {final_p: 0.50, edge: 0.05},
         caps: {threes_total: 1, per_game: 3, overs_only: true, mechanical_gate: 'dec20-v1'},
         note: 'Dynamic count (max 8, not manufactured): ' + picks.length +
-          ' leg(s) cleared p>=55%, edge>=+2 and card protections (no Q/Out/' +
+          ' leg(s) cleared Final% edge>=5% and card protections (no Q/Out/' +
           'minutes-risk/F1/F2/tiny-line/threes-volume) plus Dec 20 mechanical cuts (overs-only, elite DvP rank<=6, gap<15%, illness/minutes, single-stat extreme-only), earliest ET slate date ' +
           (slateDate || 'n/a') + ', max 1 threes total / 3 per ' +
           'game, regime unders capped outside the top 2.'};
       /* Honest thin-slate state: closest legs that are one number or one news
          item away, shown as a watch list instead of forcing a card. */
+      /* Rejected closest misses: highest Final-edge overs that failed a
+         gate, with the filter each failed (standing prompt section C). */
+      var rejSeen = {};
+      L.cow_rejected = L.props.filter(function (p) {
+          return p.side === 'over' && !p.cow.eligible && !p.cow.off_slate &&
+            !/banned player|steals\/blocks/.test(p.cow.gates.join(' ')); })
+        .sort(function (a, b) { return b.cow.edge - a.cow.edge; })
+        .filter(function (p) { if (rejSeen[p.pid]) return false; rejSeen[p.pid] = 1; return true; })
+        .slice(0, 8)
+        .map(function (p) { return {id: p.id, player: p.player, line: p.line, label: p.label,
+          odds: p.m[p.side].odds, model_p: p.cow.model_p, market_p: p.cow.market_p,
+          final_p: p.cow.final_p, edge: p.cow.edge, fair_odds: p.cow.fair_odds,
+          confidence: p.cow.confidence, recheck: p.cow.recheck,
+          failed: p.cow.gates[0] || 'below min edge'}; });
+      L.no_qualifying = picks.length === 0;
       var watchSeen = {};
       L.cow_watch = L.props.filter(function (p) { return !p.cow.eligible && !p.cow.off_slate && !/banned|steals|Out/.test(p.cow.gates.join(' ')); })
         .sort(function (a, b) { return b.cow.score - a.cow.score; })
@@ -804,7 +878,7 @@
     hitRate: hitRate, tipWindow: tipWindow, BANNED: BANNED, buildCowCards: buildCowCards,
     buildCowPlay: buildCowPlay, trail: trail, cardPool: cardPool, pickLegs: pickLegs,
     fillTo4: fillTo4, mechanicalCuts: mechanicalCuts, illnessFlag: illnessFlag, teammatesOut: teammatesOut, etDate: etDate,
-    slateDateFor: slateDateFor, hardBlocked: hardBlocked};
+    slateDateFor: slateDateFor, hardBlocked: hardBlocked, finalMath: finalMath, modelProb: modelProb, marketProb: marketProb};
   root.COW = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root.PROP_DATA) apply(root.PROP_DATA);
