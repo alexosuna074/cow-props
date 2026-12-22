@@ -277,7 +277,10 @@ def presented_pick_ids(lg, props, games):
         if out.returncode != 0:
             print(f"  presented picks failed: {out.stderr.strip()[:200]}")
             return {}
-        return {r["id"]: {"side": r["side"], "score": r.get("score")}
+        return {r["id"]: {"side": r["side"], "score": r.get("score"),
+                          "final_p": r.get("final_p"), "model_p": r.get("model_p"),
+                          "market_p": r.get("market_p"), "edge": r.get("edge"),
+                          "confidence": r.get("confidence")}
                 for r in json.loads(out.stdout)}
     except Exception as e:
         print(f"  presented picks failed: {e}")
