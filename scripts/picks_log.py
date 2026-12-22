@@ -21,7 +21,9 @@ COLS = ["logged_at", "lg", "id", "start", "player", "pid", "team", "opp", "stat"
         # ranking-time context: tier name, the minutes range the probability was integrated over, and whether the injury sources disagreed
         "tier_label", "min_proj", "min_low", "min_high", "inj_disagree",
         # which version of the model rules produced this leg (hash of the rule files): lets the Tracker compare results before and after a parameter change
-        "model_ver"]
+        "model_ver",
+        # Dec 22 standing-prompt bet log: Final % 40/60, model/market inputs, final edge, confidence
+        "final_p", "model_p", "market_p", "final_edge", "confidence"]
 
 
 FIRST = ROOT / "picks" / "first_seen.csv"
@@ -62,7 +64,7 @@ def record_presented(lg, props, pick_ids, t, presented=None):
     the leg; the engine may present the opposite side from the pipeline's
     chosen side, and the presented side is the one that must be recorded
     (Dec 19, 2026: side-mismatched picks were dropped and never logged)."""
-    cols = ["lg", "id", "side", "player", "stat", "label", "line", "odds", "start", "presented_at"]
+    cols = ["lg", "id", "side", "player", "stat", "label", "line", "odds", "start", "presented_at", "final_p", "edge", "confidence"]
     path = PRESENTED
     path.parent.mkdir(parents=True, exist_ok=True)
     have = set()
@@ -84,7 +86,10 @@ def record_presented(lg, props, pick_ids, t, presented=None):
         new.append({"lg": lg, "id": pr["id"], "side": side, "player": pr.get("player"),
                     "stat": pr.get("stat"), "label": pr.get("label"), "line": pr["line"],
                     "odds": m.get("odds"), "start": pr.get("start"),
-                    "presented_at": t.isoformat(timespec="seconds")})
+                    "presented_at": t.isoformat(timespec="seconds"),
+                    "final_p": ((presented or {}).get(pr["id"]) or {}).get("final_p"),
+                    "edge": ((presented or {}).get(pr["id"]) or {}).get("edge"),
+                    "confidence": ((presented or {}).get(pr["id"]) or {}).get("confidence")})
     if new:
         mode = "a" if path.exists() else "w"
         pd.DataFrame(new, columns=cols).to_csv(path, mode=mode, header=(mode == "w"), index=False)
@@ -152,7 +157,10 @@ def log_props(lg, props, pick_ids, after, presented=None, only_ids=None):
                "raw": round(m.get("raw", m["p"]), 4), "fair": round(m.get("fair", np.nan), 4), "h10": round(h[0] / h[1], 3) if h and h[1] else np.nan,
                "margin_pct": (m.get("margin") or {}).get("pct"), "pass_ratio": round(passes / max(1, len(m["F"]) + len(m["H"])), 3), "tier": p.get("tier"), "raw_score": p.get("raw"), "tier_label": p.get("tier_label"),
                "min_proj": ((p.get("ctx") or {}).get("pm") or {}).get("proj"), "min_low": ((p.get("ctx") or {}).get("pm") or {}).get("low"),
-               "min_high": ((p.get("ctx") or {}).get("pm") or {}).get("high"), "inj_disagree": int(bool((p.get("inj_x") or {}).get("disagree"))), "model_ver": MODEL_VER}
+               "min_high": ((p.get("ctx") or {}).get("pm") or {}).get("high"), "inj_disagree": int(bool((p.get("inj_x") or {}).get("disagree"))), "model_ver": MODEL_VER,
+               "final_p": pres.get("final_p"), "model_p": pres.get("model_p"),
+               "market_p": pres.get("market_p"), "final_edge": pres.get("edge"),
+               "confidence": pres.get("confidence")}
         if p["id"] in prev.index:
             # Append-only presented picks: a leg once presented stays a pick
             # even if a later refresh demotes it or flips its side.
