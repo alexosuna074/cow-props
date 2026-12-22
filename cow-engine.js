@@ -1,18 +1,18 @@
 /* Cow Props ranking engine — Cow's reasoning, encoded.
    Runs in the browser on top of the pipeline's data.js (and in Node for tests).
    It re-judges every prop on both sides with Alejandro's Dec 1 parameters:
-   role/minutes first, injury impact, DvP matchup as a flag (never a veto),
+   role/minutes first, injury impact, DvP matchup-first (elite rank<=6 is a mechanical cut),
    teammate competition, last-3 trend + floor, 70%+ L10 hit rate, 15%+ gap
    (20%+ for rebound/assist/RA), usage + script. House rules: main lines only,
    no steals/blocks, no cold-shooter unders, no repeats across cards,
-   minutes-risk = drop, tiny-line filler needs a role, Kuzma/Clowney/Okongwu banned (Olave ban lifted Dec 20, 2026).
+   minutes-risk = drop, overs-only headline/cards (unders app-only), Kuzma/Clowney/Okongwu banned (Olave ban lifted Dec 20, 2026).
    Every leg gets a matchup verdict, a play/drop trigger, a plain-English
    reason and a named risk. Probabilities stay shrunk toward the market
    (the pipeline's p); edge is capped so one loud number can't run the board.
    v4 (Dec 17 top-8 went 2/8 because picks bypassed card protections):
    picks use the same strict pool as cards (p>=55%, edge>=+2, no Q/Out/
    minutes-risk/F1/F2/tiny-line, threes-volume), dynamic count max 8 (never
-   manufactured), max 1 threes in top 4 / 2 in top 8 / 3 per game, regime
+   manufactured), max 1 threes total / 3 per game, regime
    unders (3+ teammates out) capped at score 88 and outside the top 2 unless
    the matchup helps strongly, stretch legs labeled with a reason and never
    Kelly-staked, fill legs never gated/banned/Q and never mutate the shared
@@ -26,7 +26,7 @@
     assists: 0.78, rebounds: 0.78, rushing_yards: 1.00, carries: 0.98, receptions: 0.98,
     receiving_yards: 0.94, rr_yards: 0.94, passing_yards: 0.90, completions: 0.88,
     attempts: 0.86, passing_tds: 0.84, pr_yards: 0.90, passing_interceptions: 0.80};
-  var EDGE_CAP = 0.08;                                       // never claim more than +8 pts
+  var EDGE_CAP = 0.05; /* Dec 22 calibration: p55-60 bin hit 48.1% (n=1412), edge claims were overconfident */                                       // never claim more than +8 pts
   var r1 = function (x) { return Math.round(x * 10) / 10; };
   var clamp = function (x, a, b) { return Math.max(a, Math.min(b, x)); };
   var fmt = function (x) { return (Math.round(x * 10) / 10).toString().replace(/\.0$/, ''); };
@@ -130,7 +130,9 @@
     if (isStealsBlocks(p)) return 'steals/blocks are never carded';
     if (statusBlocked(p)) return 'listed Out/questionable';
     if (p.line <= 0.5) return 'tiny line <=0.5';
+    if (p.side === 'under') return 'under: app-only, never headline/card';
     if (p.cow) {
+      if (p.cow.mechanical && p.cow.mechanical.length) return p.cow.mechanical[0];
       if (p.cow.off_slate) return 'off-slate date';
       if (p.cow.gates && p.cow.gates.length) return p.cow.gates[0];
       if (p.cow.minutesRisk) return 'minutes risk';
@@ -175,17 +177,75 @@
     var pct = a.lg ? Math.round((a.val / a.lg - 1) * 100) : 0;
     var text = 'Matchup ' + verdict + ': ' + p.opp + ' allow ' + fmt(a.val) + ' ' + p.label.toLowerCase() +
       ' a game to ' + p.pos + 's (' + (pct >= 0 ? '+' : '') + pct + '% vs league), ' + a.rank + ' of ' + a.n + ' softest.';
-    if (verdict === 'fights') text += ' Flagged, not vetoed: form and role have to carry it.';
+    if (verdict === 'fights') text += (a.rank <= 6 ? ' Elite unit: mechanical cut for an over.' : ' Matchup-first: ranked below legs attacking soft units.');
     return {verdict: verdict, pts: r1((lean - 0.5) * 8), text: text};   // -4..+4 score points
   }
 
   function minutesRisk(p) {
     if (p.lg !== 'nba') return null;
     var pm = p.pm || (p.ctx && p.ctx.pm), share = p.ctx && p.ctx.starter_share;
-    if (pm && pm.proj != null && pm.proj < 24) return 'projected ' + fmt(pm.proj) + ' min';
-    if (share != null && share < 0.4 && !(pm && pm.proj >= 28)) return 'started ' + Math.round(share * 100) + '% of last 5';
+    var proj = pm && pm.proj;
+    if (proj != null && proj < 26) return 'projected ' + fmt(proj) + ' min (bar 26)';
+    if (p.ctx && p.ctx.starter === false && !(proj >= 28))
+      return 'bench role, projected ' + fmt(proj || 0) + ' min (bench bar 28)';
+    if (share != null && share < 0.6 && !(proj >= 28)) return 'started ' + Math.round(share * 100) + '% of last 5';
     if (p.ctx && p.ctx.min_flag_down) return 'minutes trending down';
+    var mins = (p.mins || []).filter(function (x) { return x != null && x > 0; });
+    if (mins.length >= 7) {
+      var last2 = mins.slice(-2), prior = mins.slice(-7, -2);
+      var a2 = last2.reduce(function (a, b) { return a + b; }, 0) / 2;
+      var ap = prior.reduce(function (a, b) { return a + b; }, 0) / prior.length;
+      if (ap > 0 && a2 < ap * 0.75 && a2 < 26)
+        return 'minutes crash: last-2 avg ' + fmt(a2) + ' vs prior-5 ' + fmt(ap);
+      var l5 = mins.slice(-5);
+      if (Math.max.apply(null, l5) - Math.min.apply(null, l5) >= 18 && Math.min.apply(null, l5) < 20)
+        return 'unstable bench minutes: last-5 range ' + fmt(Math.min.apply(null, l5)) + '-' + fmt(Math.max.apply(null, l5));
+    }
     return null;
+  }
+
+  /* Dec 20, 2026 mechanical-cut gate (implemented Dec 22 after headline
+     26-28, -12.9% ROI): auto-cut from headline picks/cards/Cow's Play and
+     fill legs, no exceptions, never an anchor. A soft matchup, big name,
+     high edge or stretch label does not override a cut. Unders stay in the
+     raw board labeled app-only. Extreme single-stat (reb/ast/RA) exception,
+     defined: gap >=20% AND L10 hit >=70% AND softest-6 matchup (DvP rank
+     >=25 of 30) AND starter with projected 30+ min AND spread <8.5. */
+  function illnessFlag(p) {
+    var texts = [];
+    if (p.status) texts.push(typeof p.status === 'string' ? p.status : (p.status.s || '') + ' ' + (p.status.note || ''));
+    [p.illness, p.practice, p.practice_status, p.ctx && p.ctx.illness,
+     p.ctx && p.ctx.practice_status].forEach(function (x) { if (x) texts.push(String(x)); });
+    var name = String(p.player || '').toLowerCase();
+    [].concat((p.ctx && p.ctx.inj_notes) || [], p.inj_notes || []).forEach(function (n) {
+      if (typeof n === 'string' && name && n.toLowerCase().indexOf(name) >= 0) texts.push(n);
+    });
+    var t = texts.join(' ');
+    return /illness|ill\b|limited (in )?practice|did not practice|\bdnp\b|chest\/illness/i.test(t)
+      ? 'illness/DNP/limited practice week: mechanical cut, soft matchup does not override' : null;
+  }
+  function mechanicalCuts(p, side, hr, gap) {
+    var cuts = [], a = p.allowed, pm = p.pm || (p.ctx && p.ctx.pm);
+    var spread = Math.abs((p.ctx && p.ctx.spread) || 0);
+    if (side === 'under') cuts.push('under: app-only, never headline/card (overs-only)');
+    var ill = illnessFlag(p); if (ill) cuts.push(ill);
+    var mr = minutesRisk(p); if (mr) cuts.push('minutes risk (' + mr + '): mechanical cut');
+    if (side === 'over' && a && a.rank != null && a.n >= 20 && a.rank <= 6)
+      cuts.push('elite positional defense: ' + p.opp + ' rank ' + a.rank + ' of ' + a.n +
+        ' softest vs ' + p.pos + ' ' + p.label.toLowerCase() + ' (rank <=6 mechanical cut, matchup-first)');
+    if (gap < 0.15) cuts.push('projection gap ' + Math.round(gap * 100) + '% under the 15% mechanical bar');
+    if (SINGLE[p.stat]) {
+      var extreme = gap >= 0.20 && hr.rate >= 0.7 && a && a.rank >= 25 &&
+        p.ctx && p.ctx.starter && pm && pm.proj >= 30 && spread < 8.5;
+      if (!extreme) cuts.push('rebound/assist-only leg without the extreme exception ' +
+        '(needs gap >=20%, hit >=70%, DvP rank >=25, starter 30+ proj min, spread <8.5)');
+      if (spread >= 8.5) cuts.push('assist/rebound leg at spread ' + fmt(spread) + ' (blowout mechanical cut)');
+    }
+    if (p.stat === 'threes' && side === 'over' && (p.proj || 0) < 2.6)
+      cuts.push('threes leg without volume: projected ' + fmt(p.proj || 0) + ' made (bar 2.6)');
+    if (isStealsBlocks(p)) cuts.push('steals/blocks are never carded');
+    if (isBanned(p)) cuts.push('banned player');
+    return cuts;
   }
 
   /* Cow-adjusted chips: the softened rebound/assist rule and blowout downgrade
@@ -203,9 +263,10 @@
         c.pass = true; c.warn = true;
         c.note = 'Blowout downgrade, not a fail: spread ' + fmt(spread) + ' puts late minutes at risk for a ' + p.label.toLowerCase() + ' leg. ' + f.note;
       }
-      if (f.pass === false && f.id === 'F3') {               // matchup is a flag, never a veto
-        c.pass = true; c.warn = true;
-        c.note = 'Matchup flag (not a veto): ' + f.note;
+      if (f.id === 'F3' && (f.pass === false || (p.allowed && p.allowed.rank != null && p.allowed.n >= 20 && p.allowed.rank <= 6))) {               // matchup-first: elite rank<=6 cuts in mechanicalCuts
+        var elite = p.allowed && p.allowed.rank != null && p.allowed.n >= 20 && p.allowed.rank <= 6;
+        c.pass = !elite; c.warn = !elite;
+        c.note = (elite ? 'Elite positional defense (mechanical cut): ' : 'Matchup flag: ') + f.note;
       }
       return c;
     });
@@ -225,12 +286,12 @@
     var steam = p.steam && p.steam.steam ? 1.5 : 0;         // market moving with us, small credit
     var juice = (m.odds != null && m.odds < -160) ? Math.min(8, (-m.odds - 160) / 12) : 0;
 
-    var raw = 100 * (0.26 * (decisive.length ? passes / decisive.length : 0)
-      + 0.22 * hr.rate
-      + 0.24 * ((clamp(edge / EDGE_CAP, -1, 1) + 1) / 2)
-      + 0.16 * clamp((m.p - 0.4) / 0.35, 0, 1)
-      + 0.12 * clamp(gap / 0.30, 0, 1));
-    raw = raw * (NOISE[p.stat] != null ? NOISE[p.stat] : 0.90) + mu.pts + steam - juice
+    var raw = 100 * (0.24 * (decisive.length ? passes / decisive.length : 0)
+      + 0.28 * hr.rate
+      + 0.14 * ((clamp(edge / EDGE_CAP, -1, 1) + 1) / 2)
+      + 0.14 * clamp((m.p - 0.4) / 0.35, 0, 1)
+      + 0.20 * clamp(gap / 0.30, 0, 1));
+    raw = raw * (NOISE[p.stat] != null ? NOISE[p.stat] : 0.90) + mu.pts * 2 + steam - juice
       - 2 * chips.filter(function (c) { return c.warn; }).length
       + (trendOk === true ? 2 : trendOk === false ? -3 : 0);
     /* Threes variance penalty (Dec 16 lesson: Castle 0, Siakam 1, Clowney 1,
@@ -250,13 +311,13 @@
 
     /* Hard gates: banned, steals/blocks, cold-shooter under, minutes risk,
        trigger fail, juice without the extra edge to pay for it. */
-    var gates = [];
-    if (BANNED.some(function (re) { return re.test(p.player); })) gates.push('banned player');
-    if (/steal|block/i.test(p.stat + ' ' + p.label)) gates.push('steals/blocks are never carded');
+    var gates = mechanicalCuts(p, side, hr, gap);
+    if (BANNED.some(function (re) { return re.test(p.player); }) && gates.indexOf('banned player') < 0) gates.push('banned player');
+    if (/steal|block/i.test(p.stat + ' ' + p.label) && gates.indexOf('steals/blocks are never carded') < 0) gates.push('steals/blocks are never carded');
     if (side === 'under' && chips.some(function (c) { return c.id === 'H3' && c.pass === false; })) gates.push('cold-shooter under');
-    if (mr) gates.push('minutes risk (' + mr + '): a flag here is a drop');
+    if (mr && !gates.some(function (g) { return /minutes risk/.test(g); })) gates.push('minutes risk (' + mr + '): a flag here is a drop');
     if (!trig.passes) gates.push('trigger fail at ' + fmt(p.line) + (trig.play != null ? ' (playable ' + fmt(trig.play) + ')' : ''));
-    if (m.odds != null && m.odds < -160 && edge < 0.04) gates.push('juice ' + m.odds + ' without +4 pts of edge to pay for it');
+    if (m.odds != null && m.odds < -130 && edge < 0.04) gates.push('juice ' + m.odds + ' without +4 pts of edge to pay for it (headline juice cap -130)');
     /* Injury-inflated minutes (Alejandro Dec 15, Champagnie; softened
        Dec 17 at his order): an under on a starter whose team is missing 3+
        rotation players can die on minutes alone (30+). But Champagnie's
@@ -301,6 +362,14 @@
     else if (fails.some(function (c) { return c.id === 'F1' || c.id === 'F2'; })) { tier = 'Capped'; score = Math.min(r1(raw), 69); }
     else { tier = 'Minor fail'; score = r1(clamp(70 + 0.09 * raw, 70, 79.9)); }
     if (injMin && !gates.length) score = r1(score - injMin.penalty);
+    /* Matchup-first ranking (Dec 20 Lamb/Corum): soft-unit legs must
+       actually outrank name/volume into strong units, so matchup moves
+       the final score, not just raw. Rank >=25 softest-6: +3; rank 7-10
+       strong (not elite-cut): -3; scaled mu.pts on top. */
+    if (!gates.length && side === 'over' && p.allowed && p.allowed.rank != null) {
+      score = r1(clamp(score + mu.pts * 1.5 +
+        (p.allowed.rank >= 25 ? 3 : p.allowed.rank <= 10 ? -3 : 0), 0, 98));
+    }
     /* Regime-change under ceiling (Dec 17: Flemings under ranked #1 with
        Johnson/McCollum out; the new regime, not the old sample, sets his
        minutes/usage). Broader than injMin: any under with 3+ counted
@@ -329,7 +398,7 @@
     if (edge < 0.02) stretchReasons.push('edge ' + (edge >= 0 ? '+' : '') + r1(edge * 100) + ' pts below the +2 floor');
     else if (edge < 0.03) stretchReasons.push('edge +' + r1(edge * 100) + ' pts near the +2 floor');
 
-    return {side: side, score: score, raw: r1(raw), tier: tier, gates: gates, chips: chips,
+    return {side: side, score: score, raw: r1(raw), tier: tier, gates: gates, mechanical: gates.filter(function (g) { return /mechanical|app-only|elite positional|rebound\/assist-only|threes leg without|blowout mechanical/.test(g); }), app_only: side === 'under', chips: chips,
       passes: passes, decisive: decisive.length, fails: fails, matchup: mu, trigger: trig,
       hit: hr, gap: gap, edge: edge, p: m.p, trendOk: trendOk, l3avg: l3avg, minutesRisk: mr,
       injMin: injMin, regime: regime, matesOut: mates,
@@ -454,6 +523,7 @@
        count, per-game, one per player, regime rank) are selection-level. */
     var slate = slateDateFor(L);
     return L.props.filter(function (p) {
+      if (p.side !== 'over') return false; /* overs-only headline/cards */
       if (!p.cow || !p.cow.eligible || hardBlocked(p)) return false;
       var m = p.m[p.side];
       if (!m || m.p < 0.55 || p.cow.edge < 0.02) return false;
@@ -462,7 +532,7 @@
       var d = etDate(p.start);
       if (slate && d && d !== slate) return false;
       return true;
-    }).sort(function (a, b) { return b.cow.score - a.cow.score; });
+    }).sort(function (a, b) { return (b.cow.score - a.cow.score) || (b.cow.matchup.pts - a.cow.matchup.pts); });
   }
   function pickLegs(pool, opts) {
     /* Alejandro Dec 16 late: max ONE threes leg per card; points/combos carry.
@@ -554,7 +624,7 @@
     legs.forEach(function (p) { have[p.id] = 1; players[p.pid] = 1; });
     var relaxed = L.props.filter(function (p) {
       var d = etDate(p.start);
-      return !have[p.id] && !players[p.pid] && !usedHas(opts, p) &&
+      return p.side === 'over' && !have[p.id] && !players[p.pid] && !usedHas(opts, p) &&
         !hardBlocked(p) && !(slate && d && d !== slate) &&
         p.m[p.side].odds >= -220;
     }).sort(function (a, b) { return b.cow.score - a.cow.score; });
@@ -643,7 +713,7 @@
   function apply(D) {
     if (!D || !D.lg) return D;
     D.meta = D.meta || {};
-    D.meta.cow_engine = 'Cow Props v4: Dec 1 parameters, matchup as flag, trigger lines, bans enforced; picks share card protections (p>=55%, edge>=+2, dynamic max 8, threes/per-game caps, regime-under ceiling, earliest ET slate date only)';
+    D.meta.cow_engine = 'Cow Props v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Kuzma/Clowney/Okongwu; picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
     Object.keys(D.lg).forEach(function (lg) {
       var L = D.lg[lg];
       var slateDate = slateDateFor(L, D.meta, lg);
@@ -679,8 +749,7 @@
         for (var i = 0; i < remaining.length; i++) {
           var cand = remaining[i];
           if (seenPlayer[cand.pid] || (gameCount[cand.game] || 0) >= 3) continue;
-          if (cand.stat === 'threes' &&
-              (threesCount >= 2 || (picks.length < 4 && threesCount >= 1))) continue;
+          if (cand.stat === 'threes' && threesCount >= 1) continue; /* max 1 threes in picks list */
           if (cand.cow.regime && !cand.cow.regime.exempt && picks.length < 2) continue;
           idx = i; break;
         }
@@ -695,11 +764,11 @@
       L.picks = picks.map(function (p) { return p.id; });
       L.picks_meta = {count: picks.length, max: 8, dynamic: true,
         slate_date: slateDate, floor: {p: 0.55, edge: 0.02},
-        caps: {threes_top4: 1, threes_top8: 2, per_game: 3},
+        caps: {threes_total: 1, per_game: 3, overs_only: true, mechanical_gate: 'dec20-v1'},
         note: 'Dynamic count (max 8, not manufactured): ' + picks.length +
           ' leg(s) cleared p>=55%, edge>=+2 and card protections (no Q/Out/' +
-          'minutes-risk/F1/F2/tiny-line/threes-volume), earliest ET slate date ' +
-          (slateDate || 'n/a') + ', max 1 threes in top 4 / 2 in top 8 / 3 per ' +
+          'minutes-risk/F1/F2/tiny-line/threes-volume) plus Dec 20 mechanical cuts (overs-only, elite DvP rank<=6, gap<15%, illness/minutes, single-stat extreme-only), earliest ET slate date ' +
+          (slateDate || 'n/a') + ', max 1 threes total / 3 per ' +
           'game, regime unders capped outside the top 2.'};
       /* Honest thin-slate state: closest legs that are one number or one news
          item away, shown as a watch list instead of forcing a card. */
@@ -734,7 +803,7 @@
   var api = {apply: apply, evaluate: evaluate, trigger: trigger, matchup: matchup,
     hitRate: hitRate, tipWindow: tipWindow, BANNED: BANNED, buildCowCards: buildCowCards,
     buildCowPlay: buildCowPlay, trail: trail, cardPool: cardPool, pickLegs: pickLegs,
-    fillTo4: fillTo4, teammatesOut: teammatesOut, etDate: etDate,
+    fillTo4: fillTo4, mechanicalCuts: mechanicalCuts, illnessFlag: illnessFlag, teammatesOut: teammatesOut, etDate: etDate,
     slateDateFor: slateDateFor, hardBlocked: hardBlocked};
   root.COW = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
