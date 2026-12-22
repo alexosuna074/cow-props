@@ -255,16 +255,19 @@ def slate_games(lg, games):
     return {"games_on_slate": total, "games_without_lines": missing}
 
 
-def presented_pick_ids(lg, res):
-    """Ids of every leg the app presents as a pick (headline picks, Cow's
-    Play, Cow's Cards/parlay legs), deduped, from the same JS engine the
-    browser runs. Only legs whose presented side matches the pipeline side
-    count, so grading never flips a leg. Fail-soft: {} on any error."""
+def presented_pick_ids(lg, props, games):
+    """Every leg the app presents as a pick (headline picks, Cow's Play,
+    Cow's Cards/parlay legs), deduped, from the same JS engine the browser
+    runs, as {id: {"side": presented side, "score": engine score}}.
+    The presented side may differ from the pipeline's chosen side (the
+    engine re-judges both sides); such legs MUST still log, on the
+    presented side — dropping side mismatches was the Dec 19, 2026
+    headline-logging gap (4 recommended, 3 logged). Fail-soft: {}."""
     import subprocess
     import tempfile
     from pathlib import Path
     try:
-        board = {"lg": {lg: {"props": res["props"], "games": res["games"]}}}
+        board = {"lg": {lg: {"props": props, "games": games}}}
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
             json.dump(clean(board), f)
             path = f.name
@@ -273,12 +276,34 @@ def presented_pick_ids(lg, res):
         os.unlink(path)
         if out.returncode != 0:
             print(f"  presented picks failed: {out.stderr.strip()[:200]}")
-            return set()
-        side_by_id = {p["id"]: p["side"] for p in res["props"]}
-        return {r["id"] for r in json.loads(out.stdout) if side_by_id.get(r["id"]) == r["side"]}
+            return {}
+        return {r["id"]: {"side": r["side"], "score": r.get("score")}
+                for r in json.loads(out.stdout)}
     except Exception as e:
         print(f"  presented picks failed: {e}")
-        return set()
+        return {}
+
+
+def muse_board_presented(slate_date):
+    """Presented legs from the synced Muse Space board (muse-board.js),
+    which is what the website actually shows when the slate matches
+    (muse-sync.js). That sync path logs nothing, so evening refreshes
+    presented new picks that never reached the record (Dec 19, 2026).
+    The pipeline logs them here instead. Returns (props, presented dict);
+    ([], {}) when the snapshot is missing or for another slate. The sync
+    script already refused stale snapshots at sync time, so a slate-
+    matched snapshot was presented fresh; append-only logging keeps it."""
+    try:
+        raw = (APP / "muse-board.js").read_text()
+        snap = json.loads(raw[raw.index("=") + 1:].rstrip(";\n"))
+        if not slate_date or str(snap.get("slateDate"))[:10] != str(slate_date)[:10]:
+            return [], {}
+        props = snap.get("props") or []
+        presented = presented_pick_ids("nba", props, snap.get("games") or [])
+        return props, presented
+    except Exception as e:
+        print(f"  muse board presented picks skipped: {e}")
+        return [], {}
 
 
 def main(build_league):
@@ -347,19 +372,42 @@ def main(build_league):
             p["team_news"] = [n for n in news if n["team"] in (p["team"], p["opp"]) and n["name"] != p["player"]][-4:]
         picks = pick_top(res["props"])
         age_min = (pd.Timestamp.now(tz="UTC") - pd.to_datetime(res["cur"].snapshot_utc.max(), utc=True)).total_seconds() / 60
-        if age_min > MAX_LOG_AGE_MIN:
-            print(f"  pick log skipped: lines are {age_min:.0f} min old (limit {MAX_LOG_AGE_MIN}); nothing is logged from stale prices")
-        else:
-            try:
-                import picks_log
-                # Log every app-presented pick (Cow's Play + Cow's Cards legs
-                # included), not just headline picks — Dec 16, 2026 fix after
-                # a 4/4 card never reached the record.
-                presented = presented_pick_ids(lg, res)
-                print(f"  presented picks logged: {len(presented)} (headline {len(picks)})")
-                picks_log.log_props(lg, res["props"], {c["id"] for c in picks} | presented, res["stats_through"])
-            except Exception as e:   # logging must never break the app build
-                print("  pick log failed:", e)
+        try:
+            import picks_log
+            # Log every app-presented pick (Cow's Play + Cow's Cards legs
+            # included), not just headline picks — Dec 16, 2026 fix after
+            # a 4/4 card never reached the record. Presented legs log on
+            # their presented side/score even when the engine flipped the
+            # pipeline side (Dec 19, 2026 gap: 4 recommended, 3 logged).
+            presented = presented_pick_ids(lg, res["props"], res["games"])
+            log_props_list = list(res["props"])
+            if lg == "nba":
+                # The website shows the synced Muse board when the slate
+                # matches; that sync logs nothing, so log its presented
+                # legs here too (evening refreshes, Dec 19, 2026).
+                slate = (dt.datetime.fromisoformat(str(res["games"][0]["start"]).replace("Z", "+00:00")).astimezone(ET).date().isoformat() if res["games"] else None)
+                muse_props, muse_presented = muse_board_presented(slate)
+                if muse_presented:
+                    have = {p["id"] for p in log_props_list}
+                    log_props_list += [p for p in muse_props
+                                       if p["id"] in muse_presented and p["id"] not in have]
+                    presented = {**presented, **muse_presented}
+                    print(f"  muse board presented picks logged: {len(muse_presented)}")
+            pick_ids = {c["id"] for c in picks} | set(presented)
+            print(f"  presented picks logged: {len(presented)} (headline {len(picks)})")
+            if age_min > MAX_LOG_AGE_MIN:
+                # Stale lines: model rows are not refreshed from old prices,
+                # but legs the app is presenting right now still log at the
+                # presented number — skipping all logging on stale evenings
+                # was the other half of the Dec 19, 2026 gap.
+                print(f"  lines are {age_min:.0f} min old (limit {MAX_LOG_AGE_MIN}); logging presented picks only")
+                picks_log.log_props(lg, log_props_list, pick_ids, res["stats_through"],
+                                    presented=presented, only_ids=pick_ids)
+            else:
+                picks_log.log_props(lg, log_props_list, pick_ids, res["stats_through"],
+                                    presented=presented)
+        except Exception as e:   # logging must never break the app build
+            print("  pick log failed:", e)
         cons = consistency(lg, res)
         snap = str(res["cur"].snapshot_utc.max())
         data["meta"]["leagues"].append(lg)
