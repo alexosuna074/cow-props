@@ -17,7 +17,10 @@ const out = new Map();
 function add(legs, source) {
   (legs || []).forEach(p => {
     if (!p || !p.id) return;
-    if (!out.has(p.id)) out.set(p.id, { id: p.id, side: p.side, source });
+    /* side/score AFTER COW.apply: the presented side may be flipped from
+       the pipeline's chosen side; logging must use the presented values
+       (Dec 19, 2026: flipped picks were dropped from the record). */
+    if (!out.has(p.id)) out.set(p.id, { id: p.id, side: p.side, score: p.score, source });
   });
 }
 Object.values(board.lg || {}).forEach(L => {
