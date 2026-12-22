@@ -271,9 +271,11 @@
   function pickRow(p, i) {
     var m = (p.m || {})[p.side] || {};
     var book = p.best && p.best[p.side] ? p.best[p.side][1] : '';
-    var edge = m.edge != null
-      ? '<span class="' + (m.edge >= 0 ? 'hg' : 'hr') + '">' +
-        (m.edge >= 0 ? '+' : '') + (m.edge * 100).toFixed(1) + ' edge</span>' : '';
+    var cw = p.cow || {};
+    var fe = cw.edge != null ? cw.edge : m.edge;
+    var edge = fe != null
+      ? '<span class="' + (fe >= 0.05 ? 'hg' : 'hr') + '">' +
+        (fe >= 0 ? '+' : '') + (fe * 100).toFixed(1) + '% edge</span>' : '';
     return '<article class="v4row" data-open="' + E(p.id) + '" tabindex="0" title="Tap for the full card">' +
       '<div class="v4row-rank">' + (i + 1) +
         (p.score != null ? '<span>' + E(Math.round(p.score)) + '</span>' : '') + '</div>' +
@@ -288,8 +290,12 @@
         '<div class="v4row-dots">' + sideDots(p) + chips(p) + '</div>' +
       '</div>' +
       '<div class="v4row-side">' + gradePill(p) +
-        '<span class="v4row-model">' + (m.p != null ? Math.round(m.p * 100) + '% model' : '— model') +
-        (edge ? ' · ' + edge : '') + '</span>' +
+        '<span class="v4row-model">' + (cw.final_p != null
+          ? Math.round(cw.final_p * 100) + '% Final (' + Math.round(cw.model_p * 100) + ' model / ' +
+            Math.round(cw.market_p * 100) + ' mkt) · Conf ' + E(cw.confidence || 'C') +
+            ' · fair ' + ODDS(cw.fair_odds) + ' · walk ' + ODDS(cw.walk_away_odds)
+          : (m.p != null ? Math.round(m.p * 100) + '% model' : '— model')) +
+        (edge ? ' · ' + edge : '') + (cw.recheck ? ' · RECHECK' : '') + '</span>' +
         '<button type="button" class="v4row-add" data-slip="' + E(p.id) +
           '" aria-label="Add ' + E(p.player) + ' to slip">＋ Slip</button>' +
       '</div></article>';
@@ -338,7 +344,7 @@
         }).join('') + '</div>'
       : '<div class="empty">' + (picks.length
           ? 'No Cow picks in this market on this slate.'
-          : 'No leg clears Cow\'s bar on this slate. That is a valid answer: do not force a card.') +
+          : 'No qualifying leg today at 5% min edge. That is a valid answer: do not force a card.') +
         '</div>';
     var watch = '';
     if (!f.watchOnly && (l.cow_watch || []).length) {
@@ -348,6 +354,16 @@
           var p = P(w.id); if (!p) return '';
           return pickRow(p, i).replace('</article>',
             '<div class="v4row-why">' + E(w.why || '') + '</div></article>');
+        }).join('') + '</div></details>';
+    }
+    var rejected = '';
+    if ((l.cow_rejected || []).length) {
+      rejected = '<details class="v4fold"><summary>Rejected · closest misses (' +
+        l.cow_rejected.length + ')</summary><div class="v4rows">' +
+        l.cow_rejected.map(function (r, i) {
+          var rp = P(r.id); if (!rp) return '';
+          return pickRow(rp, i).replace('</article>',
+            '<div class="v4row-why">Failed: ' + E(r.failed) + '</div></article>');
         }).join('') + '</div></details>';
     }
     var starters = '';
@@ -363,9 +379,9 @@
         (up.length ? up.length + ' games' : '') +
         (f.watchOnly && picks.length ? ' · watch list, nothing clears the bar' : '') +
         '</span></div>' +
-      recordStrip() + tabs + pills + slideHtml(shown) + alerts + rows + watch + starters + more +
-      '<p class="sub v4front-foot">Ranked Cow\'s way: role/minutes, injury impact, matchup as a flag, ' +
-      'trend/floor, hit rate, projection gap. Grade pill = DvP rank only. ' +
+      recordStrip() + tabs + pills + slideHtml(shown) + alerts + rows + watch + rejected + starters + more +
+      '<p class="sub v4front-foot">Standing-prompt method: Final % = 40% model + 60% market de-vig, ' +
+      'min edge 5%, RECHECK >20pp, bottom-10 matchup, no filler. Grade pill = DvP rank only. ' +
       'Singles and cards live in Cow Cards; every market is in Full board / Matchups.</p>';
   }
   if (typeof window !== 'undefined')
