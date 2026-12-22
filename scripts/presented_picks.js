@@ -20,7 +20,14 @@ function add(legs, source) {
     /* side/score AFTER COW.apply: the presented side may be flipped from
        the pipeline's chosen side; logging must use the presented values
        (Dec 19, 2026: flipped picks were dropped from the record). */
-    if (!out.has(p.id)) out.set(p.id, { id: p.id, side: p.side, score: p.score, source });
+    if (!out.has(p.id)) out.set(p.id, { id: p.id, side: p.side, score: p.score, source,
+      /* bet-log fields (Dec 22 standing prompt): DATE/MATCH/MARKET/ODDS/FINAL%/EDGE */
+      date: (p.start || '').slice(0, 10), match: (p.team || '') + ' vs ' + (p.opp || ''),
+      market: (p.side || '') + ' ' + p.line + ' ' + (p.label || ''),
+      odds: p.m && p.m[p.side] ? p.m[p.side].odds : null,
+      final_p: p.cow ? p.cow.final_p : null, model_p: p.cow ? p.cow.model_p : null,
+      market_p: p.cow ? p.cow.market_p : null, edge: p.cow ? p.cow.edge : null,
+      confidence: p.cow ? p.cow.confidence : null });
   });
 }
 Object.values(board.lg || {}).forEach(L => {
