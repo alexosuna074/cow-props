@@ -53,11 +53,15 @@ def record_first_seen(lg, props, t):
         _atomic(pd.concat([fs, pd.DataFrame(new, columns=cols)], ignore_index=True), FIRST)
 
 
-def record_presented(lg, props, pick_ids, t):
+def record_presented(lg, props, pick_ids, t, presented=None):
     """Append-only presented-pick event log (Dec 18 v4): once a leg is
     presented as a Cow pick it is recorded forever with the line/price at
     presentation; later board refreshes, demotions or side flips can
-    never erase it. Existing (lg,id,side) rows are never rewritten."""
+    never erase it. Existing (lg,id,side) rows are never rewritten.
+    `presented` maps id -> {"side", "score"} as the app actually showed
+    the leg; the engine may present the opposite side from the pipeline's
+    chosen side, and the presented side is the one that must be recorded
+    (Dec 19, 2026: side-mismatched picks were dropped and never logged)."""
     cols = ["lg", "id", "side", "player", "stat", "label", "line", "odds", "start", "presented_at"]
     path = PRESENTED
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,11 +76,12 @@ def record_presented(lg, props, pick_ids, t):
     for pr in props:
         if pr["id"] not in pick_ids:
             continue
-        key = (lg, pr["id"], pr["side"])
+        side = (presented or {}).get(pr["id"], {}).get("side") or pr["side"]
+        key = (lg, pr["id"], side)
         if key in have:
             continue
-        m = pr["m"][pr["side"]]
-        new.append({"lg": lg, "id": pr["id"], "side": pr["side"], "player": pr.get("player"),
+        m = pr["m"][side]
+        new.append({"lg": lg, "id": pr["id"], "side": side, "player": pr.get("player"),
                     "stat": pr.get("stat"), "label": pr.get("label"), "line": pr["line"],
                     "odds": m.get("odds"), "start": pr.get("start"),
                     "presented_at": t.isoformat(timespec="seconds")})
@@ -106,32 +111,46 @@ def _atomic(df, path):
     os.replace(tmp, path)
 
 
-def log_props(lg, props, pick_ids, after):
+def log_props(lg, props, pick_ids, after, presented=None, only_ids=None):
     """Record every prop's recommended side. Rows for games that have not started are refreshed; started games are frozen.
-    The pick-time line/price is kept from the first time the leg was recommended on this side (refreshes do not overwrite it)."""
+    The pick-time line/price is kept from the first time the leg was recommended on this side (refreshes do not overwrite it).
+    `presented` maps id -> {"side", "score"} as shown in the app: a presented
+    leg logs on its presented side/price/score even when the engine flipped
+    it from the pipeline side (Dec 19, 2026 headline-logging gap).
+    `only_ids` restricts the refresh to those legs (stale-lines runs log
+    presented picks only) and retains every other existing row untouched."""
     t = now()
     MODEL_VER = model_ver()
+    if only_ids is not None:
+        props = [p for p in props if p["id"] in only_ids]
     record_first_seen(lg, props, t)
-    record_presented(lg, props, pick_ids, t)
+    record_presented(lg, props, pick_ids, t, presented)
     cur = pd.read_csv(LOG) if LOG.exists() else pd.DataFrame(columns=COLS)
     for c in COLS:
         if c not in cur:
             cur[c] = np.nan
     st = pd.to_datetime(cur.start, utc=True, errors="coerce")
     keep = cur[(cur.lg != lg) | (st <= t) | cur.result.notna()]
+    if only_ids is not None:
+        keep = cur[(cur.lg != lg) | (st <= t) | cur.result.notna() | ~cur.id.isin(only_ids)]
     prev = cur[(cur.lg == lg) & ~cur.index.isin(keep.index)].drop_duplicates("id", keep="last").set_index("id")
     rows = []
     for p in props:
-        m = p["m"][p["side"]]
-        h = p["hit"][p["side"]]["l10"]
+        pres = (presented or {}).get(p["id"]) or {}
+        side = pres.get("side") or p["side"]
+        m = p["m"][side]
+        h = p["hit"][side]["l10"]
+        score = pres.get("score") if pres.get("score") is not None else p.get("score")
+        passes = m.get("passes", sum(1 for f in m["F"] + m["H"] if f.get("pass")))
         row = {"logged_at": t.isoformat(timespec="seconds"), "lg": lg, "id": p["id"], "start": p["start"], "player": p["player"], "pid": str(p["pid"]),
-               "team": p["team"], "opp": p["opp"], "stat": p["stat"], "label": p["label"], "side": p["side"], "line": p["line"], "odds": m["odds"],
-               "book": p["best"][p["side"]][1], "p": round(m["p"], 4), "edge": round(m["edge"], 4), "score": p.get("score"), "passes": m["passes"],
+               "team": p["team"], "opp": p["opp"], "stat": p["stat"], "label": p["label"], "side": side, "line": p["line"], "odds": m["odds"],
+               "book": p["best"][side][1], "p": round(m["p"], 4), "edge": round(m["edge"], 4), "score": score,
+               "passes": passes,
                "nfilters": len(m["F"]) + len(m["H"]), "full": int(m["full"]), "is_pick": int(p["id"] in pick_ids), "after": after,
-               "fails": " ".join(f["id"] for f in m["F"] + m["H"] if f["pass"] is False) or "none", "band": int((p.get("score") or 0) // 5 * 5),
+               "fails": " ".join(f["id"] for f in m["F"] + m["H"] if f["pass"] is False) or "none", "band": int((score or 0) // 5 * 5),
                "market": p.get("market"), "pick_line": p["line"], "pick_odds": m["odds"], "pick_at": t.isoformat(timespec="seconds"),
                "raw": round(m.get("raw", m["p"]), 4), "fair": round(m.get("fair", np.nan), 4), "h10": round(h[0] / h[1], 3) if h and h[1] else np.nan,
-               "margin_pct": (m.get("margin") or {}).get("pct"), "pass_ratio": round(m["passes"] / max(1, len(m["F"]) + len(m["H"])), 3), "tier": p.get("tier"), "raw_score": p.get("raw"), "tier_label": p.get("tier_label"),
+               "margin_pct": (m.get("margin") or {}).get("pct"), "pass_ratio": round(passes / max(1, len(m["F"]) + len(m["H"])), 3), "tier": p.get("tier"), "raw_score": p.get("raw"), "tier_label": p.get("tier_label"),
                "min_proj": ((p.get("ctx") or {}).get("pm") or {}).get("proj"), "min_low": ((p.get("ctx") or {}).get("pm") or {}).get("low"),
                "min_high": ((p.get("ctx") or {}).get("pm") or {}).get("high"), "inj_disagree": int(bool((p.get("inj_x") or {}).get("disagree"))), "model_ver": MODEL_VER}
         if p["id"] in prev.index:
@@ -139,7 +158,7 @@ def log_props(lg, props, pick_ids, after):
             # even if a later refresh demotes it or flips its side.
             if pd.notna(prev.loc[p["id"], "is_pick"]) and int(prev.loc[p["id"], "is_pick"]) == 1:
                 row["is_pick"] = 1
-            if prev.loc[p["id"], "side"] == p["side"] and pd.notna(prev.loc[p["id"], "pick_line"]):
+            if prev.loc[p["id"], "side"] == side and pd.notna(prev.loc[p["id"], "pick_line"]):
                 for c in ("pick_line", "pick_odds", "pick_at"):
                     row[c] = prev.loc[p["id"], c]
         rows.append(row)
