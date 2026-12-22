@@ -107,6 +107,12 @@ ok('trigger reads play/drop like Cow writes it', /Play 39\.5 or lower, drop 40\+
    verify. Every gate input is set explicitly here. */
 let soloSrc = leg({player:'Solo Starter',stat:'points',label:'Points',line:20.5,proj:26,vals:[24,25,23,26,24,25,27,24,25,26],avg:{season:25,l10:24.9,l5:25.4,l3:25.7,median:25}});
 soloSrc.q=false; soloSrc.status=null; soloSrc.steam=null; soloSrc.seen=null;
+/* Pin matchup neutral: inheriting props[0].allowed made the regime-under
+   test slate-dependent (Dec 22 first prop had a strong-help under matchup,
+   so the regime ceiling was exempt and CI verify failed runs 285-290,
+   blocking every data commit). Synthetic legs must not inherit slate data. */
+soloSrc.allowed={rank:15,n:30,val:22,lg:22}; soloSrc.pos='SF'; soloSrc.opp='BBB';
+soloSrc.teammates_out=null;
 soloSrc.pm={proj:32,l10:32,low:29,high:35,notes:[]};
 soloSrc.ctx = Object.assign({}, soloSrc.ctx, {pm:soloSrc.pm, starter:true, starter_share:1,
   spread:0, inj_notes:[], min_flag:false, min_flag_down:false, key_ret:[], debut:[], top2:[]});
