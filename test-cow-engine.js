@@ -162,10 +162,10 @@ function mk(over) {
   return Object.assign(q, over || {});
 }
 function mkThrees(over) {
-  const q = mk(Object.assign({stat: 'threes', label: '3-Pointers Made', line: 2.5, proj: 3.6,
-    vals: [3, 3, 4, 3, 3, 5, 3, 3, 4, 3],
+  const q = mk(Object.assign({stat: 'threes', label: '3-Pointers Made', line: 2.5, proj: 3.5,
+    vals: [3, 2, 4, 3, 3, 5, 2, 3, 4, 3],
     avg: {season: 3.1, l10: 3.1, l5: 3.4, l3: 3.3, median: 3}}, over || {}));
-  q.m.over.odds = 115; q.m.under.odds = -105; q.books = [['BookA', 115, -105]];
+  q.m.over.odds = 110; q.m.under.odds = -100; q.books = [['BookA', 110, -100]];
   return q;
 }
 function mkUnder(over) {
