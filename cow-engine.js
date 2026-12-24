@@ -464,7 +464,7 @@
   function american(dec) { return dec >= 2 ? Math.round((dec - 1) * 100) : -Math.round(100 / (dec - 1)); }
 
   /* ---- Dec 22, 2026 standing-prompt method (v6) ----
-     Final % = 40% model + 60% market (both sides, margin removed).
+     Final % = 40% model + 60% market (both sides, margin removed) - 5pp calibration shrink (Alejandro approved Dec 24, 2026; log 70 legs avg FINAL 57.5% vs 47.1% hit).
      Model % recomputed from projection + game-log variance: normal for
      points/combos, Poisson / negative-binomial (var>mean) for counting
      stats (rebounds/assists/3PM), blended 70/30 with smoothed L20 hit
@@ -527,7 +527,7 @@
   function finalMath(p, side) {
     var m = p.m[side], mod = modelProb(p, side), mkt = marketProb(p, side);
     if (mkt == null) mkt = m.fair != null ? m.fair : 1 / decimal(m.odds);
-    var fin = 0.4 * mod.p + 0.6 * mkt;
+    var fin = Math.max(0.01, 0.4 * mod.p + 0.6 * mkt - 0.05); /* Dec 24 calibration shrink, Alejandro approved */
     var dec = decimal(m.odds);
     var edge = fin * (1 - mod.push) * dec + mod.push - 1; /* push returns stake */
     var needDec = 1.05 / Math.max(fin * (1 - mod.push), 0.01);
@@ -772,7 +772,7 @@
   function apply(D) {
     if (!D || !D.lg) return D;
     D.meta = D.meta || {};
-    D.meta.cow_engine = 'Cow Props v6 Dec 22 2026 standing-prompt method: Final% 40% model (normal points/combos, Poisson/neg-bin counting) + 60% market de-vig both sides, min edge 5% props, RECHECK >20pp, bottom-10 matchup overs, L3+70% L10 points/rebounds, no filler/no forced cards, walk-away + confidence A/B/C, rejected closest misses; plus v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Kuzma/Clowney/Okongwu; picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
+    D.meta.cow_engine = 'Cow Props v6 Dec 22 2026 standing-prompt method: Final% 40% model (normal points/combos, Poisson/neg-bin counting) + 60% market de-vig both sides - 5pp calibration shrink Dec 24, min edge 5% props, RECHECK >20pp, bottom-10 matchup overs, L3+70% L10 points/rebounds, no filler/no forced cards, walk-away + confidence A/B/C, rejected closest misses; plus v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Booker/Kuzma/Clowney/Okongwu; picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
     Object.keys(D.lg).forEach(function (lg) {
       var L = D.lg[lg];
       var slateDate = slateDateFor(L, D.meta, lg);
