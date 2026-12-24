@@ -22,8 +22,8 @@ for (const lg of Object.keys(D.lg)) {
   ok(lg + ': every prop has matchup verdict, trigger text, reason, risk',
     L.props.every(p => p.cow && ['helps', 'neutral', 'fights'].includes(p.cow.matchup.verdict)
       && p.cow.trigger.text && p.cow.reason.length > 40 && p.cow.risk.length > 10));
-  ok(lg + ': v6 Final% = 40% model + 60% market, edge/fair/walk-away present', L.props.every(p =>
-    Math.abs(p.cow.final_p - (0.4 * p.cow.model_p + 0.6 * p.cow.market_p)) < 1e-9
+  ok(lg + ': v6 Final% = 40% model + 60% market - 5pp shrink Dec 24, edge/fair/walk-away present', L.props.every(p =>
+    Math.abs(p.cow.final_p - Math.max(0.01, 0.4 * p.cow.model_p + 0.6 * p.cow.market_p - 0.05)) < 1e-9
     && p.cow.fair_odds != null && p.cow.walk_away_odds != null && ['A','B','C'].includes(p.cow.confidence)));
   ok(lg + ': excluded legs score at most 59',
     L.props.filter(p => p.cow.gates.length).every(p => p.cow.score <= 59));
@@ -71,7 +71,7 @@ function leg(over) {
 }
 let p = leg({player: 'Kyle Kuzma'}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
 ok('banned player is gated even with a great line', p.cow.gates.includes('banned player') && !p.cow.eligible);
-for (const nm of ['Noah Clowney', 'Onyeka Okongwu']) {
+for (const nm of ['Devin Booker', 'Noah Clowney', 'Onyeka Okongwu']) {
   p = leg({player: nm}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
   ok(nm + ' banned (Dec 20, 2026)', p.cow.gates.includes('banned player') && !p.cow.eligible);
 }
@@ -107,13 +107,13 @@ ok('trigger reads play/drop like Cow writes it', /Play 39\.5 or lower, drop 40\+
    (Dec 17: 65 NBA props, 0 picks) inherited that player's q/F1/F2/status
    gates, so the "one eligible leg" was not eligible and run 97 failed
    verify. Every gate input is set explicitly here. */
-let soloSrc = leg({player:'Solo Starter',stat:'points',label:'Points',line:20.5,proj:23.6,sd:9,vals:[18,26,19,25,24,26,19,25,26,24],avg:{season:23.2,l10:23.2,l5:24.6,l3:25,median:24.5}});
+let soloSrc = leg({player:'Solo Starter',stat:'points',label:'Points',line:20.5,proj:23.9,sd:7,vals:[18,28,19,27,26,28,19,27,28,26],avg:{season:23.2,l10:23.2,l5:24.6,l3:25,median:24.5}});
 soloSrc.q=false; soloSrc.status=null; soloSrc.steam=null; soloSrc.seen=null;
 /* Pin matchup neutral: inheriting props[0].allowed made the regime-under
    test slate-dependent (Dec 22 first prop had a strong-help under matchup,
    so the regime ceiling was exempt and CI verify failed runs 285-290,
    blocking every data commit). Synthetic legs must not inherit slate data. */
-soloSrc.allowed={rank:25,n:30,val:26,lg:22}; soloSrc.books=[['BookA',110,-130]]; soloSrc.pos='SF'; soloSrc.opp='BBB';
+soloSrc.allowed={rank:25,n:30,val:26,lg:22}; soloSrc.books=[['BookA',115,-105]]; soloSrc.pos='SF'; soloSrc.opp='BBB';
 soloSrc.teammates_out=null;
 soloSrc.pm={proj:32,l10:32,low:29,high:35,notes:[]};
 soloSrc.ctx = Object.assign({}, soloSrc.ctx, {pm:soloSrc.pm, starter:true, starter_share:1,
@@ -121,8 +121,8 @@ soloSrc.ctx = Object.assign({}, soloSrc.ctx, {pm:soloSrc.pm, starter:true, start
 ['over','under'].forEach(s => { const m = soloSrc.m[s]; if (!m) return;
   m.F = (m.F||[]).map(f => ({...f, pass:true, warn:false}));
   m.H = (m.H||[]).map(f => ({...f, pass:true, warn:false})); });
-soloSrc.m.over.odds=110; soloSrc.m.over.p=0.62; soloSrc.m.over.edge=0.05;
-soloSrc.m.under.odds=-130; soloSrc.m.under.p=0.38; soloSrc.m.under.edge=-0.05;
+soloSrc.m.over.odds=115; soloSrc.m.over.p=0.62; soloSrc.m.over.edge=0.05;
+soloSrc.m.under.odds=-105; soloSrc.m.under.p=0.38; soloSrc.m.under.edge=-0.05;
 const solo = JSON.parse(JSON.stringify(soloSrc));
 const soloD = COW.apply({meta: {}, lg: {nba: {props: [solo], games: [], picks: [], parlays: []}}});
 ok('one eligible leg builds a one-leg Cow Play, no crash',
@@ -162,10 +162,10 @@ function mk(over) {
   return Object.assign(q, over || {});
 }
 function mkThrees(over) {
-  const q = mk(Object.assign({stat: 'threes', label: '3-Pointers Made', line: 2.5, proj: 3.4,
-    vals: [3, 2, 4, 2, 3, 5, 2, 3, 4, 3],
+  const q = mk(Object.assign({stat: 'threes', label: '3-Pointers Made', line: 2.5, proj: 3.6,
+    vals: [3, 3, 4, 3, 3, 5, 3, 3, 4, 3],
     avg: {season: 3.1, l10: 3.1, l5: 3.4, l3: 3.3, median: 3}}, over || {}));
-  q.m.over.odds = -110; q.m.under.odds = -110; q.books = [['BookA', -110, -110]];
+  q.m.over.odds = 115; q.m.under.odds = -105; q.books = [['BookA', 115, -105]];
   return q;
 }
 function mkUnder(over) {
@@ -273,7 +273,7 @@ function failChip(q, side, id) {
 {
   const minor = mk(); failChip(minor, 'over', 'F4');
   const minorEv = COW.evaluate(minor, 'over');
-  const near = mk(); near.sd = 11; near.m.over.odds = 100; near.m.under.odds = -120; near.books = [['BookA', 100, -120]];
+  const near = mk(); near.sd = 11; near.m.over.odds = 125; near.m.under.odds = -115; near.books = [['BookA', 125, -115]];
   const nearEv = COW.evaluate(near, 'over');
   const cleanEv = COW.evaluate(mk(), 'over');
   ok('v4 stretch: score<90 and near-floor labeled with reason; clean leg not stretch',
@@ -380,8 +380,8 @@ for (const lg of ['nba', 'nfl']) {
 /* ---- v6 standing-prompt gates ---- */
 {
   const q = mk(); const ev = COW.evaluate(q, 'over');
-  ok('v6 Final% math: 40/60 blend, edge>=5 qualifies, fair+walk-away+confidence',
-    Math.abs(ev.final_p - (0.4 * ev.model_p + 0.6 * ev.market_p)) < 1e-9
+  ok('v6 Final% math: 40/60 blend -5pp shrink, edge>=5 qualifies, fair+walk-away+confidence',
+    Math.abs(ev.final_p - Math.max(0.01, 0.4 * ev.model_p + 0.6 * ev.market_p - 0.05)) < 1e-9
     && ev.edge >= 0.05 && ev.eligible && ev.fair_odds != null
     && ev.walk_away_odds != null && ['A','B','C'].includes(ev.confidence));
   const thin = mk(); thin.m.over.odds = -150; thin.m.under.odds = 130; thin.books = [['B', -150, 130]];
