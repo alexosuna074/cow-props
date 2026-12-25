@@ -5,7 +5,7 @@
    teammate competition, last-3 trend + floor, 70%+ L10 hit rate, 15%+ gap
    (20%+ for rebound/assist/RA), usage + script. House rules: main lines only,
    no steals/blocks, no cold-shooter unders, no repeats across cards,
-   minutes-risk = drop, overs-only headline/cards (unders app-only), Kuzma/Clowney/Okongwu banned (Olave ban lifted Dec 20, 2026).
+   minutes-risk = drop, overs-only headline/cards (unders app-only), Booker/Kuzma/Clowney/Okongwu/Castle banned for life (Castle Dec 25, 2026; Olave ban lifted Dec 20, 2026).
    Every leg gets a matchup verdict, a play/drop trigger, a plain-English
    reason and a named risk. Probabilities stay shrunk toward the market
    (the pipeline's p); edge is capped so one loud number can't run the board.
@@ -20,7 +20,7 @@
    (later-date props stay browsable, flagged off-slate). */
 (function (root) {
   'use strict';
-  var BANNED = [/devin booker/i, /kyle kuzma/i, /noah clowney/i, /onyeka okongwu/i];
+  var BANNED = [/devin booker/i, /kyle kuzma/i, /noah clowney/i, /onyeka okongwu/i, /stephon castle/i];
   var SINGLE = {assists: 1, rebounds: 1, ra: 1};            // noisy single-stat legs
   var NOISE = {points: 1.00, threes: 0.90, pra: 0.92, pr: 0.92, pa: 0.92, ra: 0.84,
     assists: 0.78, rebounds: 0.78, rushing_yards: 1.00, carries: 0.98, receptions: 0.98,
@@ -772,7 +772,7 @@
   function apply(D) {
     if (!D || !D.lg) return D;
     D.meta = D.meta || {};
-    D.meta.cow_engine = 'Cow Props v6 Dec 22 2026 standing-prompt method: Final% 40% model (normal points/combos, Poisson/neg-bin counting) + 60% market de-vig both sides - 5pp calibration shrink Dec 24, min edge 5% props, RECHECK >20pp, bottom-10 matchup overs, L3+70% L10 points/rebounds, no filler/no forced cards, walk-away + confidence A/B/C, rejected closest misses; plus v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Booker/Kuzma/Clowney/Okongwu; picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
+    D.meta.cow_engine = 'Cow Props v6 Dec 22 2026 standing-prompt method: Final% 40% model (normal points/combos, Poisson/neg-bin counting) + 60% market de-vig both sides - 5pp calibration shrink Dec 24, min edge 5% props, RECHECK >20pp, bottom-10 matchup overs, L3+70% L10 points/rebounds, no filler/no forced cards, walk-away + confidence A/B/C, rejected closest misses; plus v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Booker/Kuzma/Clowney/Okongwu/Castle (Castle banned for life Dec 25, 2026); picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
     Object.keys(D.lg).forEach(function (lg) {
       var L = D.lg[lg];
       var slateDate = slateDateFor(L, D.meta, lg);
