@@ -48,6 +48,29 @@ def main():
         sys.exit(f"refusing to sync stale Muse board: generatedAt "
                  f"{b['generatedAt']} is {age_min:.0f} min old; refresh the "
                  f"Muse board first (or COW_ALLOW_STALE_SYNC=1 to force)")
+    # Race guard (Dec 26, 2026 run 398): pushing muse-board.js +
+    # version.json while a GitHub workflow run is mid-flight makes the
+    # workflow's own data commit push get rejected (fetch first), losing
+    # that refresh and failing the run. Wait for any in-progress run to
+    # land first; fail open if the public API is unreachable.
+    import time, urllib.request
+    for _ in range(24):
+        try:
+            req = urllib.request.Request(
+                "https://api.github.com/repos/alexosuna074/cow-props"
+                "/actions/workflows/update.yml/runs?per_page=1",
+                headers={"Accept": "application/vnd.github+json",
+                         "User-Agent": "cow-props-sync"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                runs = json.loads(r.read()).get("workflow_runs") or []
+            if not runs or runs[0].get("status") == "completed":
+                break
+            print(f"waiting on workflow run {runs[0].get('run_number')} "
+                  f"({runs[0].get('status')}) before sync push")
+            time.sleep(10)
+        except Exception as e:
+            print(f"workflow status check failed ({e}); syncing anyway")
+            break
     snap = {k: b[k] for k in ("scope", "games", "props", "injuries",
             "pos_grid", "slateDate", "generatedAt") if k in b}
     out = ("/* Muse Space board snapshot — single source of truth, synced by "
