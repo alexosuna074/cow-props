@@ -67,6 +67,24 @@ for (const lg of Object.keys(D.lg)) {
 /* Synthetic legs for rules the sample slate may not contain. */
 function leg(over) {
   const src = D.lg.nba.props[0] || D.lg.nfl.props[0]; const base = JSON.parse(JSON.stringify(src)); base.lg='nba';
+  /* Pin every gate input (Dec 25, 2026 runs 375-387): cloning props[0]
+     inherited that player's mins array, and when the first live prop had
+     a minutes crash / unstable bench minutes, every synthetic leg failed
+     minutes-risk, verify went red for ~3h, and fresh data never committed
+     while the board itself built fine. Same class as Dec 17/22. Never
+     inherit slate fields into a synthetic fixture. */
+  base.mins = [32, 32, 32, 32, 32, 32, 32, 32, 32, 32];
+  base.inj_notes = []; base.illness = null; base.practice = null; base.practice_status = null;
+  base.q = false; base.status = null; base.steam = null; base.seen = null;
+  base.side = 'over'; base.tier = null; base.veto = []; base.teammates_out = null;
+  base.start = '2026-12-18T00:00:00.000Z'; base.game = 9000; base.id = 'syn-base'; base.pid = 'pid-base';
+  base.team = 'AAA'; base.opp = 'BBB'; base.home = true; base.pos = 'SF';
+  base.pm = {proj: 32, l10: 32, low: 29, high: 35, notes: []};
+  base.ctx = {pm: base.pm, starter: true, starter_share: 1, spread: 0, inj_notes: [],
+    min_flag: false, min_flag_down: false, key_ret: [], debut: [], top2: [],
+    competition: false, competition_note: '', self_status: null, illness: null,
+    practice_status: null, mates_out: null, mates_out_count: 0,
+    teammates_out: null, teammates_out_count: 0, rotation_outs: 0, usg: 20, ast_l: 0};
   return Object.assign(base, over || {});
 }
 let p = leg({player: 'Kyle Kuzma'}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
