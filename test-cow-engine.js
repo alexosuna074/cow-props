@@ -12,7 +12,7 @@ for (const lg of Object.keys(D.lg)) {
   const L = D.lg[lg], byId = {}; L.props.forEach(p => byId[p.id] = p);
   const picks = L.picks.map(id => byId[id]);
   ok(lg + ': no banned player anywhere on board picks/cards',
-    ![...picks, ...L.parlays.flatMap(c => c.legs)].some(x => /Booker|Kuzma|Clowney|Okongwu|Castle|Bassey/.test(x.player)));
+    ![...picks, ...L.parlays.flatMap(c => c.legs)].some(x => /Booker|Kuzma|Clowney|Okongwu|Castle|Bassey|Camara/.test(x.player)));
   ok(lg + ': no trigger-fail leg in picks', picks.every(p => p.cow.trigger.passes));
   ok(lg + ': no minutes-risk leg in picks', picks.every(p => !p.cow.minutesRisk));
   ok(lg + ': no steals/blocks leg in picks', picks.every(p => !/steal|block/i.test(p.stat + p.label)));
@@ -89,7 +89,7 @@ function leg(over) {
 }
 let p = leg({player: 'Kyle Kuzma'}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
 ok('banned player is gated even with a great line', p.cow.gates.includes('banned player') && !p.cow.eligible);
-for (const nm of ['Devin Booker', 'Noah Clowney', 'Onyeka Okongwu', 'Stephon Castle', 'Charles Bassey']) {
+for (const nm of ['Devin Booker', 'Noah Clowney', 'Onyeka Okongwu', 'Stephon Castle', 'Charles Bassey', 'Toumani Camara']) {
   p = leg({player: nm}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
   ok(nm + ' banned', p.cow.gates.includes('banned player') && !p.cow.eligible);
 }
