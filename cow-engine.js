@@ -20,7 +20,7 @@
    (later-date props stay browsable, flagged off-slate). */
 (function (root) {
   'use strict';
-  var BANNED = [/devin booker/i, /kyle kuzma/i, /noah clowney/i, /onyeka okongwu/i, /stephon castle/i];
+  var BANNED = [/devin booker/i, /kyle kuzma/i, /noah clowney/i, /onyeka okongwu/i, /stephon castle/i, /charles bassey/i];
   var SINGLE = {assists: 1, rebounds: 1, ra: 1};            // noisy single-stat legs
   var NOISE = {points: 1.00, threes: 0.90, pra: 0.92, pr: 0.92, pa: 0.92, ra: 0.84,
     assists: 0.78, rebounds: 0.78, rushing_yards: 1.00, carries: 0.98, receptions: 0.98,
