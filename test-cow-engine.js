@@ -12,7 +12,7 @@ for (const lg of Object.keys(D.lg)) {
   const L = D.lg[lg], byId = {}; L.props.forEach(p => byId[p.id] = p);
   const picks = L.picks.map(id => byId[id]);
   ok(lg + ': no banned player anywhere on board picks/cards',
-    ![...picks, ...L.parlays.flatMap(c => c.legs)].some(x => /Booker|Kuzma|Clowney|Okongwu|Castle/.test(x.player)));
+    ![...picks, ...L.parlays.flatMap(c => c.legs)].some(x => /Booker|Kuzma|Clowney|Okongwu|Castle|Bassey/.test(x.player)));
   ok(lg + ': no trigger-fail leg in picks', picks.every(p => p.cow.trigger.passes));
   ok(lg + ': no minutes-risk leg in picks', picks.every(p => !p.cow.minutesRisk));
   ok(lg + ': no steals/blocks leg in picks', picks.every(p => !/steal|block/i.test(p.stat + p.label)));
@@ -71,7 +71,7 @@ function leg(over) {
 }
 let p = leg({player: 'Kyle Kuzma'}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
 ok('banned player is gated even with a great line', p.cow.gates.includes('banned player') && !p.cow.eligible);
-for (const nm of ['Devin Booker', 'Noah Clowney', 'Onyeka Okongwu', 'Stephon Castle']) {
+for (const nm of ['Devin Booker', 'Noah Clowney', 'Onyeka Okongwu', 'Stephon Castle', 'Charles Bassey']) {
   p = leg({player: nm}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
   ok(nm + ' banned', p.cow.gates.includes('banned player') && !p.cow.eligible);
 }
@@ -312,7 +312,7 @@ for (const lg of ['nba', 'nfl']) {
   const L = applySyn(clean);
   const filled = COW.fillTo4(L, clean.slice(), {});
   ok('v6 no filler: short card stays short, never forced to 4',
-    filled.length === 2 && L.cow_cards.best.legs.length === 2);
+    filled.length === 2 && L.cow_cards.best.legs.length === 0 && /no-repeat/.test(L.cow_cards.best.empty));
   const none = applySyn([mkUnder(), mkUnder()]);
   ok('v6 no qualifying: empty picks, no_qualifying state, rejected listed',
     none.picks.length === 0 && none.no_qualifying === true
@@ -320,10 +320,10 @@ for (const lg of ['nba', 'nfl']) {
 }
 /* Kelly: stretch card stakes 0 with reason; clean card stakes >0. */
 {
-  const stretchProps = [mk(), mk(), mk(), mk()];
+  const stretchProps = [mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk()]; /* 8: window uses 4, Best 4 unused */
   stretchProps.forEach(q => failChip(q, 'over', 'F4'));
   const sL = applySyn(stretchProps);
-  const cL = applySyn([mk(), mk(), mk(), mk()]);
+  const cL = applySyn([mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk()]);
   ok('v4 Kelly: no stake on stretch legs, stake on clean card',
     sL.cow_cards.best.legs.length === 4 && sL.cow_cards.best.stake === 0
     && /No Kelly stake on stretch legs/.test(sL.cow_cards.best.stake_note)
@@ -406,6 +406,44 @@ for (const lg of ['nba', 'nfl']) {
   const rej = mk(); rej.allowed = {rank: 15, n: 30, val: 22, lg: 22}; const Lr = applySyn([rej, mk()]);
   ok('v6 rejected closest misses carry failed filter + Final%',
     Lr.cow_rejected.length >= 1 && Lr.cow_rejected[0].failed && Lr.cow_rejected[0].final_p != null);
+}
+/* ---- Dec 26, 2026 Christmas fixes ---- */
+{
+  const qTop = mk(); qTop.ctx = Object.assign({}, qTop.ctx,
+    {top2: [{name: 'Q Star', usg: 30, state: 'questionable'}]});
+  ok('gate: over with Q top-usage teammate is WAIT cut',
+    COW.evaluate(qTop, 'over').gates.some(g => /WAIT: top-usage teammate/.test(g))
+    && !COW.evaluate(qTop, 'over').eligible);
+  const qBench = mk(); qBench.ctx = Object.assign({}, qBench.ctx,
+    {starter: false, starter_share: 0.2, key_ret: [['Returning Big', 'questionable/returning', 1]]});
+  qBench.pm = {proj: 29, l10: 29, low: 24, high: 34, notes: []}; qBench.ctx.pm = qBench.pm;
+  ok('gate: bench leg with Q/returning rotation teammate is WAIT cut even at 29 proj min',
+    COW.evaluate(qBench, 'over').gates.some(g => /WAIT: rotation teammate/.test(g)));
+  const qStable = mk(); qStable.ctx = Object.assign({}, qStable.ctx,
+    {starter: true, starter_share: 1, key_ret: [['Returning Wing', 'questionable/returning', 2]]});
+  ok('gate: stable starter with Q rotation (non-top2) teammate not WAIT-cut',
+    !COW.evaluate(qStable, 'over').gates.some(g => /WAIT:/.test(g)));
+  /* no-repeat player: window cards + Best share no pid */
+  const props = [];
+  for (let i = 0; i < 10; i++) props.push(mk());
+  const L3 = applySyn(props);
+  const winPids = L3.cow_cards.windows.flatMap(c => c.legs.map(l => l.pid || l.id));
+  const byId = {}; L3.props.forEach(q => byId[q.id] = q);
+  const winPidSet = new Set(L3.cow_cards.windows.flatMap(c => c.legs.map(l => byId[l.id].pid)));
+  const bestPids = L3.cow_cards.best.legs.map(l => byId[l.id].pid);
+  ok('no-repeat player: Best uses only players unused on window cards',
+    bestPids.every(pid => !winPidSet.has(pid)) && new Set(bestPids).size === bestPids.length);
+  const parlayPids = L3.parlays.map(c => c.legs.map(l => byId[l.id].pid));
+  const flat = parlayPids.flat();
+  ok('no-repeat player: parlays (windows + Best) share no player',
+    new Set(flat).size === flat.length);
+  /* points confidence cap: gap 22% soft matchup fat edge = B, not A */
+  const pts = mk({line: 20.5, proj: 25, vals: [26,25,24,26,25,24,26,25,24,26]});
+  pts.allowed = {rank: 28, n: 30, val: 28, lg: 22};
+  pts.m.over.odds = 120; pts.m.under.odds = -110; pts.books = [['BookA', 120, -110]];
+  const ptsEv = COW.evaluate(pts, 'over');
+  ok('points leg capped below A without 25% gap (calibration leak guard)',
+    ptsEv.confidence !== 'A');
 }
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
