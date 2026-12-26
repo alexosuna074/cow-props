@@ -5,7 +5,7 @@
    teammate competition, last-3 trend + floor, 70%+ L10 hit rate, 15%+ gap
    (20%+ for rebound/assist/RA), usage + script. House rules: main lines only,
    no steals/blocks, no cold-shooter unders, no repeats across cards,
-   minutes-risk = drop, overs-only headline/cards (unders app-only), Booker/Kuzma/Clowney/Okongwu/Castle banned for life (Castle Dec 25, 2026; Olave ban lifted Dec 20, 2026).
+   minutes-risk = drop, overs-only headline/cards (unders app-only), Booker/Kuzma/Clowney/Okongwu/Castle/Bassey banned (Castle Dec 25, Bassey Dec 26, 2026; Olave ban lifted Dec 20, 2026). Dec 26 Christmas fix: Q/returning-teammate WAIT gate, no-repeat player across window+Best cards, points-leg confidence cap.
    Every leg gets a matchup verdict, a play/drop trigger, a plain-English
    reason and a named risk. Probabilities stay shrunk toward the market
    (the pipeline's p); edge is capped so one loud number can't run the board.
@@ -250,6 +250,26 @@
         cuts.push('form filter: L3 avg ' + fmt(l3a) + ' vs line ' + fmt(p.line) +
           ', L10 hit ' + hr.h + '/' + hr.n + ' (points/rebounds overs need L3 above line AND >=70% L10)');
     }
+    /* Dec 26, 2026 Christmas fix: a leg whose minutes/usage depend on a
+       questionable/returning teammate is WAIT, never carded on the
+       optimistic branch (bench leg died when the returning starter
+       cleared; starter usage trimmed when the Q star played). Top-2-usage
+       Q/returning teammate cuts any over; a rotation (key_ret/debut)
+       teammate cuts a non-starter or unstable-minutes leg. */
+    if (side === 'over' && p.lg === 'nba' && p.ctx) {
+      var qTop = (p.ctx.top2 || []).filter(function (t) {
+        return t && (t.state === 'questionable' || t.state === 'returning'); });
+      var qRot = [].concat(p.ctx.key_ret || [], p.ctx.debut || [])
+        .map(function (e) { return Array.isArray(e) ? e[0] : (e && e.name); }).filter(Boolean);
+      var unstable = !p.ctx.starter || (p.ctx.starter_share != null && p.ctx.starter_share < 0.6) ||
+        (pm && pm.low != null && pm.high != null && pm.high - pm.low >= 10);
+      if (qTop.length)
+        cuts.push('WAIT: top-usage teammate ' + qTop.map(function (t) { return t.name; }).join(', ') +
+          ' questionable/returning: minutes/usage depend on his status (mechanical cut)');
+      else if (qRot.length && unstable)
+        cuts.push('WAIT: rotation teammate ' + qRot.join(', ') +
+          ' questionable/returning and this leg is bench/unstable-minutes: role depends on his status (mechanical cut)');
+    }
     if (p.lg === 'nba' && (!pm || pm.proj == null))
       cuts.push('WAIT: projected minutes unclear in feed, not a pick');
     if (p.stat === 'threes' && side === 'over' && (p.proj || 0) < 2.6)
@@ -414,13 +434,17 @@
     if (edge < 0.05) stretchReasons.push('edge ' + (edge >= 0 ? '+' : '') + r1(edge * 100) + '% below the 5% min');
     else if (edge < 0.08) stretchReasons.push('edge +' + r1(edge * 100) + '% near the 5% min');
 
-    var conf = (!gates.length && gap >= 0.20 && p.allowed && p.allowed.rank >= 26 && edge >= 0.08) ? 'A'
+    /* Points-only calibration leak (log Dec 26: 10-12 vs 56.4 FINAL, n=22):
+       no formula change on that sample, but a points leg earns A only on a
+       wide gap + softest-5 matchup + fat edge; otherwise capped at B. */
+    var conf = (!gates.length && gap >= (p.stat === 'points' ? 0.25 : 0.20) &&
+        p.allowed && p.allowed.rank >= 26 && edge >= 0.08) ? 'A'
       : (!gates.length && edge >= 0.05 && fails.length <= 1) ? 'B' : 'C';
     return {side: side, score: score, raw: r1(raw), tier: tier, gates: gates,
       model_p: fm.model_p, market_p: fm.market_p, final_p: fm.final_p,
       fair_odds: fm.fair_odds, walk_away_odds: fm.walk_away_odds,
       walk_away_line: trig.play, confidence: conf, recheck: fm.recheck,
-      prob_method: fm.method, push_p: fm.push_p, mechanical: gates.filter(function (g) { return /mechanical|app-only|elite positional|rebound\/assist-only|threes leg without|blowout mechanical/.test(g); }), app_only: side === 'under', chips: chips,
+      prob_method: fm.method, push_p: fm.push_p, mechanical: gates.filter(function (g) { return /mechanical|app-only|elite positional|rebound\/assist-only|threes leg without|blowout mechanical|WAIT:/.test(g); }), app_only: side === 'under', chips: chips,
       passes: passes, decisive: decisive.length, fails: fails, matchup: mu, trigger: trig,
       hit: hr, gap: gap, edge: edge, p: m.p, trendOk: trendOk, l3avg: l3avg, minutesRisk: mr,
       injMin: injMin, regime: regime, matesOut: mates,
@@ -640,7 +664,7 @@
       var idx = -1;
       for (var i = 0; i < remaining.length; i++) {
         var p = remaining[i];
-        if (pp[p.pid] || usedHas(opts, p) || hardBlocked(p)) continue;
+        if (pp[p.pid] || usedHas(opts, p) || (opts.used && opts.used['pid:' + p.pid]) || hardBlocked(p)) continue;
         if (p.stat === 'threes' && threes >= 1) continue;
         if (opts.game && String(p.game) !== String(opts.game)) continue;
         if (opts.window && tipWindow(p.start) !== opts.window) continue;
@@ -715,14 +739,19 @@
     var pool = cardPool(L), used = {}, cards = {per_game: [], windows: [], best: null};
     [['early', 'Early Night'], ['late', 'Late Night']].forEach(function (w) {
       var legs = fillTo4(L, pickLegs(pool, {max: 4, window: w[0], used: used}), {window: w[0], used: used});
-      legs.forEach(function (p) { used[p.id] = 1; });
+      legs.forEach(function (p) { used[p.id] = 1; used['pid:' + p.pid] = 1; });
       var c = enrichCard(buildCard(w[1] + ' (' + legs.length + ' legs)',
         'Best legs from the ' + w[0] + ' tips, chosen the chat way. No repeats across windows.', legs), legs, w[0], L);
       cards.windows.push(c || {kind: w[0], name: w[1], legs: [], empty: 'No qualifying legs in this window at 5% min edge. Rejected/watch below; do not force it.'});
     });
-    var bestLegs = fillTo4(L, pickLegs(pool, {max: 4}), {});
+    /* Dec 25 no-repeat-player rule: Best is built ONLY from players not
+       used on a window card (same player, any market, counts); short or
+       empty beats repeating exposure. */
+    var bestLegs = fillTo4(L, pickLegs(pool, {max: 4, used: used}), {});
     cards.best = enrichCard(buildCard('Best of the Night (' + bestLegs.length + ' legs)',
-      'Strongest legs on the board, best overall, no forced split.', bestLegs), bestLegs, 'best', L);
+      'Strongest legs from players not already used on a window card (no-repeat rule); short beats repeat exposure.', bestLegs, 1), bestLegs, 'best', L)
+      || {kind: 'best', name: 'Best of the Night (0 legs)', legs: [],
+          empty: 'No qualifying unused players left after the window cards (no-repeat rule). Best dropped rather than repeating exposure.'};
     var slate = slateDateFor(L);
     (L.games || []).forEach(function (g) {
       var legs = fillTo4(L, pickLegs(pool, {max: 4, game: g.id, perGame: true}), {game: g.id});
@@ -858,12 +887,12 @@
        ['late', 'Late card', 'Best legs from the late tips. No repeats from earlier cards.']]
       .forEach(function (w) {
         var legs = pickLegs(pool, {max: 4, window: w[0], used: used});
-        legs.forEach(function (p) { used[p.id] = 1; });
+        legs.forEach(function (p) { used[p.id] = 1; used['pid:' + p.pid] = 1; });
         var card = buildCard(w[1] + ' (' + legs.length + ' legs)', w[2], legs);
         if (card) cards.push(card);
       });
-      var best = pickLegs(pool, {max: 4});
-      var bestCard = buildCard('Best of the night (' + best.length + ' legs)', 'The strongest legs on the board, whatever window they tip in.', best);
+      var best = pickLegs(pool, {max: 4, used: used});
+      var bestCard = buildCard('Best of the night (' + best.length + ' legs)', 'Strongest legs from players not used on a window card (Dec 25 no-repeat rule); short beats repeat exposure.', best);
       L.parlays = cards.concat(bestCard ? [bestCard] : []);
       L.cow_cards = buildCowCards(L);
       L.cow_play = buildCowPlay(L);
