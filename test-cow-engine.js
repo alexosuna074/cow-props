@@ -463,5 +463,27 @@ for (const lg of ['nba', 'nfl']) {
   ok('points leg capped below A without 25% gap (calibration leak guard)',
     ptsEv.confidence !== 'A');
 }
+/* ---- Dec 26, 2026 miss fixes (graded Dec 27) ---- */
+{
+  /* threes never rank 1 / anchor, even when loudest on the board */
+  const loud = mkThrees(); loud.m.over.p = 0.72; loud.m.over.edge = 0.12;
+  const L4 = applySyn([loud, mk(), mk(), mk()]);
+  const picks4 = pickProps(L4);
+  ok('Dec26 fix: threes leg never first in picks list',
+    picks4.length >= 2 && picks4[0].stat !== 'threes');
+  ok('Dec26 fix: threes leg never first leg of Best card or Cow Play',
+    (L4.cow_cards.best.legs[0] || {}).label !== '3-Pointers Made'
+    && (L4.cow_play.legs[0] || {}).label !== '3-Pointers Made');
+  /* return-from-absence / minutes restriction = WAIT cut */
+  const ret = mk(); ret.inj_notes = [ret.player + ' returning from fractured hand, minutes restriction'];
+  ret.ctx.starter = false; ret.pm = {proj: 22, low: 18, high: 26, notes: []}; ret.ctx.pm = ret.pm;
+  ok('Dec26 fix: return-from-absence minutes-restriction leg is WAIT cut',
+    COW.evaluate(ret, 'over').gates.some(g => /return-from-absence/.test(g))
+    && !COW.evaluate(ret, 'over').eligible);
+  const retFull = mk(); retFull.inj_notes = [retFull.player + ' returning from injury'];
+  retFull.ctx.starter = true; retFull.pm = {proj: 32, low: 30, high: 34, notes: []}; retFull.ctx.pm = retFull.pm;
+  ok('Dec26 fix: confirmed starter 30+ proj min return not WAIT-cut',
+    !COW.evaluate(retFull, 'over').gates.some(g => /return-from-absence/.test(g)));
+}
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
