@@ -224,11 +224,29 @@
     return /illness|ill\b|limited (in )?practice|did not practice|\bdnp\b|chest\/illness/i.test(t)
       ? 'illness/DNP/limited practice week: mechanical cut, soft matchup does not override' : null;
   }
+  /* Dec 26, 2026 miss fix: a player in his first game back from a long
+     absence / on a minutes restriction is WAIT, not a pick (Caleb Wilson
+     returned after 20 missed games, bench 22 min, rebound leg died).
+     Confirmed starter with 30+ projected minutes is the only exception. */
+  function returnFlag(p) {
+    var texts = [];
+    if (p.status) texts.push(typeof p.status === 'string' ? p.status : (p.status.s || '') + ' ' + (p.status.note || ''));
+    var name = String(p.player || '').toLowerCase();
+    [].concat((p.ctx && p.ctx.inj_notes) || [], p.inj_notes || []).forEach(function (n) {
+      if (typeof n === 'string' && name && n.toLowerCase().indexOf(name) >= 0) texts.push(n);
+    });
+    var t = texts.join(' ');
+    if (!/minutes restriction|minutes limit|returning from|return from|first game back|missed \d+ (straight )?games/i.test(t)) return null;
+    var pm = p.pm || (p.ctx && p.ctx.pm);
+    if (p.ctx && p.ctx.starter && pm && pm.proj >= 30) return null;
+    return 'WAIT: return-from-absence/minutes restriction, first game back is not a pick (mechanical cut)';
+  }
   function mechanicalCuts(p, side, hr, gap) {
     var cuts = [], a = p.allowed, pm = p.pm || (p.ctx && p.ctx.pm);
     var spread = Math.abs((p.ctx && p.ctx.spread) || 0);
     if (side === 'under') cuts.push('under: app-only, never headline/card (overs-only)');
     var ill = illnessFlag(p); if (ill) cuts.push(ill);
+    if (side === 'over') { var ret = returnFlag(p); if (ret) cuts.push(ret); }
     var mr = minutesRisk(p); if (mr) cuts.push('minutes risk (' + mr + '): mechanical cut');
     if (side === 'over' && a && a.rank != null && a.n >= 20 && a.rank <= 6)
       cuts.push('elite positional defense: ' + p.opp + ' rank ' + a.rank + ' of ' + a.n +
@@ -666,6 +684,9 @@
         var p = remaining[i];
         if (pp[p.pid] || usedHas(opts, p) || (opts.used && opts.used['pid:' + p.pid]) || hardBlocked(p)) continue;
         if (p.stat === 'threes' && threes >= 1) continue;
+        /* Dec 26, 2026: threes never anchor/best leg — deferred out of the
+           first slot of every card/singles list, weakest/stretch at best. */
+        if (p.stat === 'threes' && legs.length === 0) continue;
         if (opts.game && String(p.game) !== String(opts.game)) continue;
         if (opts.window && tipWindow(p.start) !== opts.window) continue;
         if (!opts.perGame && !opts.noCap && (gp[p.game] || 0) >= 2) continue;
@@ -838,6 +859,7 @@
           var cand = remaining[i];
           if (seenPlayer[cand.pid] || (gameCount[cand.game] || 0) >= 3) continue;
           if (cand.stat === 'threes' && threesCount >= 1) continue; /* max 1 threes in picks list */
+          if (cand.stat === 'threes' && picks.length === 0) continue; /* threes never rank 1 (Dec 26) */
           if (cand.cow.regime && !cand.cow.regime.exempt && picks.length < 2) continue;
           idx = i; break;
         }
