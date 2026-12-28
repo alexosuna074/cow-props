@@ -507,9 +507,10 @@ for (const lg of ['nba', 'nfl']) {
   const combo = mk({stat: 'pra', label: 'Pts+Reb+Ast', line: 30.5, proj: 33,
     vals: [32,31,34,33,35,32,31,34,33,32], avg: {season: 32.7, l10: 32.7, l5: 32.4, l3: 33, median: 32.5}});
   combo.m.over.odds = -100; combo.books = [['BookA', -100, -110]];
-  ok('v2.3 combo surcharge gate + not best-eligible',
+  ok('v2.3 3-4: combo surcharge strict gate, best-eligible flagged penalty',
     COW.evaluate(combo, 'over').gates.some(g => /combo surcharge/.test(g))
-    && COW.evaluate(combo, 'over').v23.best_eligible === false);
+    && COW.evaluate(combo, 'over').v23.flags.some(f => /combo surcharge missed/.test(f))
+    && COW.evaluate(combo, 'over').v23.penalty > 0);
   const loud = mk({stat: 'points', label: 'Points', line: 20.5, proj: 28,
     vals: [27,28,26,29,27,28,26,27,28,27], avg: {season: 27.3, l10: 27.3, l5: 27.2, l3: 27.3, median: 27}});
   loud.m.over.odds = 130; loud.books = [['BookA', 130, -150]];
@@ -541,6 +542,15 @@ for (const lg of ['nba', 'nfl']) {
   ok('v2.3 best-available card built with stake guidance <=1/4 single',
     Lba.cow_cards.best_available.legs.length >= 1
     && /1\/4/.test(Lba.cow_cards.best_available.stake_guidance || ''));
+  /* 3-4 amendment: best fills 4 even when legs are coin-flips/combos;
+     caps are penalties there, hard cuts/no-repeat/threes still bind. */
+  const coinPool = [fake('cf1', -110, 90), fake('cf2', -115, 89), fake('cf3', -108, 88), fake('cf4', -112, 87)];
+  coinPool.forEach(q => { q.cow.v23 = {flags: ['coin-flip price: ranking/stake penalty'], coin_flip: true, combo: false, penalty: 5}; });
+  const baPicked = COW.pickLegs(coinPool, {max: 4, best: true});
+  ok('v2.3 3-4: best-available fills 4 coin-flip legs, caps relaxed to flags',
+    baPicked.length === 4 && baPicked.filter(q => COW.isCoinFlip(q.m.over.odds)).length === 4);
+  ok('v2.3 3-4: strict pickLegs still caps coin-flip max1 never weakest',
+    picked.filter(q => COW.isCoinFlip(q.m.over.odds)).length === 1);
 }
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
