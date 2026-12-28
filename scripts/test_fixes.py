@@ -606,5 +606,17 @@ check("union: odds-unknown leg in presented W-L, out of ROI, NaN score out of he
       _era9["presented_all"]["n"] == 2 and _era9["presented_all"]["roi_n"] == 1
       and _era9["picks"]["n"] == 1)
 
+# 10. Dec 28 miss-fix: Python raw-board picks never log as Cow picks when the
+# engine presented legs (Dec 27 headline leaked 4 unders + repeat players);
+# engine-failure fallback logs overs-only, unbanned Python picks only
+import props_out as PO
+_py_picks = [{"id": "u1", "player": "Tetairoa McMillan", "side": "under"},
+             {"id": "o1", "player": "Chris Olave", "side": "over"},
+             {"id": "b1", "player": "Ayo Dosunmu", "side": "over"}]
+check("log ids: presented engine legs only, Python unders/repeats excluded",
+      PO.log_pick_ids(_py_picks, {"o1": {}, "x1": {}}) == {"o1", "x1"})
+check("log ids: engine-failure fallback is overs-only and unbanned",
+      PO.log_pick_ids(_py_picks, {}) == {"o1"})
+
 print(f"\n{sum(res)}/{len(res)} checks passed")
 sys.exit(0 if all(res) else 1)
