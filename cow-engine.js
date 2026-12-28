@@ -176,7 +176,7 @@
     var verdict = lean >= 0.62 ? 'helps' : lean <= 0.38 ? 'fights' : 'neutral';
     var pct = a.lg ? Math.round((a.val / a.lg - 1) * 100) : 0;
     var text = 'Matchup ' + verdict + ': ' + p.opp + ' allow ' + fmt(a.val) + ' ' + p.label.toLowerCase() +
-      ' a game to ' + p.pos + 's (' + (pct >= 0 ? '+' : '') + pct + '% vs league), ' + a.rank + ' of ' + a.n + ' softest.';
+      ' a game to ' + p.pos + 's (' + (pct >= 0 ? '+' : '') + pct + '% vs league), v2.2 rank ' + (a.n + 1 - a.rank) + ' of ' + a.n + ' (1 = most allowed).';
     if (verdict === 'fights') text += (a.rank <= 6 ? ' Elite unit: mechanical cut for an over.' : ' Matchup-first: ranked below legs attacking soft units.');
     return {verdict: verdict, pts: r1((lean - 0.5) * 8), text: text};   // -4..+4 score points
   }
@@ -249,19 +249,19 @@
     if (side === 'over') { var ret = returnFlag(p); if (ret) cuts.push(ret); }
     var mr = minutesRisk(p); if (mr) cuts.push('minutes risk (' + mr + '): mechanical cut');
     if (side === 'over' && a && a.rank != null && a.n >= 20 && a.rank <= 6)
-      cuts.push('elite positional defense: ' + p.opp + ' rank ' + a.rank + ' of ' + a.n +
-        ' softest vs ' + p.pos + ' ' + p.label.toLowerCase() + ' (rank <=6 mechanical cut, matchup-first)');
+      cuts.push('elite positional defense: ' + p.opp + ' v2.2 rank ' + (a.n + 1 - a.rank) + ' of ' + a.n +
+        ' (1 = most allowed) vs ' + p.pos + ' ' + p.label.toLowerCase() + ' (6 stingiest, mechanical cut, matchup-first)');
     if (gap < 0.15) cuts.push('projection gap ' + Math.round(gap * 100) + '% under the 15% mechanical bar');
     if (SINGLE[p.stat]) {
       var extreme = gap >= 0.20 && hr.rate >= 0.7 && a && a.rank >= 25 &&
         p.ctx && p.ctx.starter && pm && pm.proj >= 30 && spread < 8.5;
       if (!extreme) cuts.push('rebound/assist-only leg without the extreme exception ' +
-        '(needs gap >=20%, hit >=70%, DvP rank >=25, starter 30+ proj min, spread <8.5)');
+        '(needs gap >=20%, hit >=70%, v2.2 DvP rank 1-6 softest, starter 30+ proj min, spread <8.5)');
       if (spread >= 8.5) cuts.push('assist/rebound leg at spread ' + fmt(spread) + ' (blowout mechanical cut)');
     }
     if (side === 'over' && p.lg === 'nba' && a && a.rank != null && a.n >= 20 && a.rank < a.n - 9)
-      cuts.push('matchup not bottom-10: ' + p.opp + ' rank ' + a.rank + ' of ' + a.n +
-        ' softest vs ' + p.pos + ' ' + p.label.toLowerCase() + ' (overs need rank >= ' + (a.n - 9) + ')');
+      cuts.push('matchup not v2.2 rank 1-10: ' + p.opp + ' v2.2 rank ' + (a.n + 1 - a.rank) + ' of ' + a.n +
+        ' (1 = most allowed) vs ' + p.pos + ' ' + p.label.toLowerCase() + ' (overs need v2.2 rank 1-10)');
     if (side === 'over' && (p.stat === 'points' || p.stat === 'rebounds') && (p.vals || []).length >= 5) {
       var l3v = p.vals.slice(-3), l3a = l3v.reduce(function (x, y) { return x + y; }, 0) / l3v.length;
       if (!(l3a > p.line) || hr.rate < 0.7)
@@ -506,7 +506,7 @@
   function american(dec) { return dec >= 2 ? Math.round((dec - 1) * 100) : -Math.round(100 / (dec - 1)); }
 
   /* ---- Dec 22, 2026 standing-prompt method (v6) ----
-     Final % = 40% model + 60% market (both sides, margin removed) - 5pp calibration shrink (Alejandro approved Dec 24, 2026; log 70 legs avg FINAL 57.5% vs 47.1% hit).
+     Final % = 50% model + 50% market (both sides, margin removed) - 2.5pp (Parameters v2.2, Alejandro adopted Dec 27, 2026; supersedes Dec 24 40/60-5pp).
      Model % recomputed from projection + game-log variance: normal for
      points/combos, Poisson / negative-binomial (var>mean) for counting
      stats (rebounds/assists/3PM), blended 70/30 with smoothed L20 hit
@@ -514,7 +514,7 @@
      across p.books when available, else best-price pair de-vig.
      Edge = Final% x decimal - 1 (push mass on integer lines excluded
      from win prob). Min edge 5% props / 3% team; RECHECK when model
-     and market differ >20pp props / >12pp team. */
+     and market differ >25pp props / >15pp team (v2.2). RANK: internal allowed.rank n=softest,1=toughest; v2.2 display rank=n+1-internal (1=most allowed). Gates use internal rank, functionally identical; display text converts. */
   var COUNTING = {rebounds: 1, assists: 1, threes: 1, ra: 1, steals: 1, blocks: 1};
   function phi(z) { var t = 1 / (1 + 0.2316419 * Math.abs(z));
     var d = 0.3989422804014327 * Math.exp(-z * z / 2);
@@ -569,14 +569,14 @@
   function finalMath(p, side) {
     var m = p.m[side], mod = modelProb(p, side), mkt = marketProb(p, side);
     if (mkt == null) mkt = m.fair != null ? m.fair : 1 / decimal(m.odds);
-    var fin = Math.max(0.01, 0.4 * mod.p + 0.6 * mkt - 0.05); /* Dec 24 calibration shrink, Alejandro approved */
+    var fin = Math.max(0.01, 0.5 * mod.p + 0.5 * mkt - 0.025); /* Parameters v2.2 adopted Dec 27, 2026 */
     var dec = decimal(m.odds);
     var edge = fin * (1 - mod.push) * dec + mod.push - 1; /* push returns stake */
     var needDec = 1.05 / Math.max(fin * (1 - mod.push), 0.01);
     return {model_p: mod.p, market_p: mkt, final_p: fin, edge: edge,
       fair_odds: american(1 / Math.max(fin, 0.01)),
       walk_away_odds: american(needDec), push_p: mod.push,
-      method: mod.method, recheck: Math.abs(mod.p - mkt) > 0.20};
+      method: mod.method, recheck: Math.abs(mod.p - mkt) > 0.25} /* v2.2 props RECHECK >25pp; team >15pp, no team model in engine */;
   }
 
   function buildCard(name, note, legs, minLegs) {
@@ -797,7 +797,7 @@
     var pool = cardPool(L);
     var singles = pickLegs(pool, {max: 3, noCap: true});  /* best overall, no forced split (Muse parity) */
     if (!singles.length) return {verdict: 'pass', name: "Cow's Play: no qualifying leg today",
-      note: 'No qualifying leg today at 5% min edge (Final % 40/60). Rejected closest misses below; do not force it.',
+      note: 'No qualifying leg today at 5% min edge (Final % v2.2 50/50-2.5). Rejected closest misses below; do not force it.',
       legs: [], stake: 0};
     var top2 = singles.slice(0, 2);
     var twoLeg = top2.length === 2 && top2[0].game !== top2[1].game &&
@@ -822,7 +822,7 @@
   function apply(D) {
     if (!D || !D.lg) return D;
     D.meta = D.meta || {};
-    D.meta.cow_engine = 'Cow Props v6 Dec 22 2026 standing-prompt method: Final% 40% model (normal points/combos, Poisson/neg-bin counting) + 60% market de-vig both sides - 5pp calibration shrink Dec 24, min edge 5% props, RECHECK >20pp, bottom-10 matchup overs, L3+70% L10 points/rebounds, no filler/no forced cards, walk-away + confidence A/B/C, rejected closest misses; plus v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Booker/Kuzma/Clowney/Okongwu/Castle (Castle banned for life Dec 25, 2026); picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
+    D.meta.cow_engine = 'Cow Props Parameters v2.2 adopted Dec 27 2026: Final% 50% model (normal points/combos, Poisson/neg-bin counting) + 50% market de-vig both sides - 2.5pp, min edge 5% props, RECHECK >25pp props/>15pp team, v2.2 rank 1=most allowed (internal rank n=softest, gates unchanged), cardable matchup v2.2 1-10, elite cut v2.2 NBA 25-30/NFL 27-32, L3+70% L10 points/rebounds, no filler/no forced cards, walk-away + confidence A/B/C, rejected closest misses; plus v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Booker/Kuzma/Clowney/Okongwu/Castle (Castle banned for life Dec 25, 2026); picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
     Object.keys(D.lg).forEach(function (lg) {
       var L = D.lg[lg];
       var slateDate = slateDateFor(L, D.meta, lg);
@@ -877,7 +877,7 @@
         caps: {threes_total: 1, per_game: 3, overs_only: true, mechanical_gate: 'dec20-v1'},
         note: 'Dynamic count (max 8, not manufactured): ' + picks.length +
           ' leg(s) cleared Final% edge>=5% and card protections (no Q/Out/' +
-          'minutes-risk/F1/F2/tiny-line/threes-volume) plus Dec 20 mechanical cuts (overs-only, elite DvP rank<=6, gap<15%, illness/minutes, single-stat extreme-only), earliest ET slate date ' +
+          'minutes-risk/F1/F2/tiny-line/threes-volume) plus mechanical cuts (overs-only, elite DvP v2.2 rank 25-30 NBA, gap<15%, illness/minutes, single-stat extreme-only), earliest ET slate date ' +
           (slateDate || 'n/a') + ', max 1 threes total / 3 per ' +
           'game, regime unders capped outside the top 2.'};
       /* Honest thin-slate state: closest legs that are one number or one news
