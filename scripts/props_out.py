@@ -255,6 +255,29 @@ def slate_games(lg, games):
     return {"games_on_slate": total, "games_without_lines": missing}
 
 
+BANNED_PLAYERS = {"devin booker", "kyle kuzma", "onyeka okongwu",
+                  "noah clowney", "stephon castle", "charles bassey",
+                  "toumani camara", "ayo dosunmu"}
+
+
+def log_pick_ids(picks, presented):
+    """Ids to log as is_pick=1 (Dec 28, 2026 miss-fix).
+
+    Only legs the JS engine actually presents (headline picks, Cow's Play,
+    Cow's Cards) count as Cow picks. The Python pick_top list is a raw-board
+    seed the engine overwrites in the browser; unioning it into the log let
+    unders and repeat-player markets the engine never presented (Dec 27
+    headline: 4 unders, Bryce Young x2, Braelon Allen x2) into the headline
+    record, breaking overs-only / one-headline-slot-per-player. Fallback if
+    the engine presented nothing (node failure): Python picks filtered to
+    overs-only and unbanned, so logging continues without unders."""
+    if presented:
+        return set(presented)
+    return {c["id"] for c in picks
+            if c.get("side") == "over"
+            and str(c.get("player", "")).strip().lower() not in BANNED_PLAYERS}
+
+
 def presented_pick_ids(lg, props, games):
     """Every leg the app presents as a pick (headline picks, Cow's Play,
     Cow's Cards/parlay legs), deduped, from the same JS engine the browser
@@ -396,7 +419,7 @@ def main(build_league):
                                        if p["id"] in muse_presented and p["id"] not in have]
                     presented = {**presented, **muse_presented}
                     print(f"  muse board presented picks logged: {len(muse_presented)}")
-            pick_ids = {c["id"] for c in picks} | set(presented)
+            pick_ids = log_pick_ids(picks, presented)
             print(f"  presented picks logged: {len(presented)} (headline {len(picks)})")
             if age_min > MAX_LOG_AGE_MIN:
                 # Stale lines: model rows are not refreshed from old prices,
