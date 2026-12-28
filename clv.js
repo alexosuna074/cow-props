@@ -72,8 +72,8 @@ function ccClvPanel() {
   const cards = (typeof L === 'function' && L().cow_cards) || null;
   if (!cards) return '';
   const groups = {};
-  [cards.best, ...(cards.windows || []), ...(cards.per_game || [])].filter(Boolean).forEach(c => {
-    const k = c.kind === 'best' ? 'Best of the Night' : c.kind === 'game' ? 'Per game' : c.name.replace(/ \(\d+ legs\)/, '');
+  [cards.best, cards.best_available, ...(cards.windows || []), ...(cards.per_game || [])].filter(Boolean).forEach(c => {
+    const k = c.kind === 'best' ? 'Best of the Night' : c.kind === 'best_available' ? 'Best Available' : c.kind === 'game' ? 'Per game' : c.name.replace(/ \(\d+ legs\)/, '');
     (c.legs || []).forEach(l => { (groups[k] = groups[k] || []).push(l); });
   });
   const rows = Object.entries(groups).map(([k, legs]) => {
