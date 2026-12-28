@@ -326,7 +326,8 @@ for (const lg of ['nba', 'nfl']) {
 
 /* No filler (Dec 22 standing prompt): fillTo4 never adds sub-threshold legs. */
 {
-  const clean = [mk(), mk()];
+  const clean = [mk(), mk()]; /* v2.3: plus-money max 1/parlay, fixtures priced -120 */
+  clean.forEach(q => { q.m.over.odds = -100; q.books = [['BookA', -100, -110]]; });
   const L = applySyn(clean);
   const filled = COW.fillTo4(L, clean.slice(), {});
   ok('v6 no filler: short card stays short, never forced to 4',
@@ -340,8 +341,11 @@ for (const lg of ['nba', 'nfl']) {
 {
   const stretchProps = [mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk()]; /* 8: window uses 4, Best 4 unused */
   stretchProps.forEach(q => failChip(q, 'over', 'F4'));
+  stretchProps.forEach(q => { q.m.over.odds = -100; q.books = [['BookA', -100, -110]]; }); /* v2.3 plus max 1 */
   const sL = applySyn(stretchProps);
-  const cL = applySyn([mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk()]);
+  const cleanProps = [mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk()];
+  cleanProps.forEach(q => { q.m.over.odds = -100; q.books = [['BookA', -100, -110]]; });
+  const cL = applySyn(cleanProps);
   ok('v4 Kelly: no stake on stretch legs, stake on clean card',
     sL.cow_cards.best.legs.length === 4 && sL.cow_cards.best.stake === 0
     && /No Kelly stake on stretch legs/.test(sL.cow_cards.best.stake_note)
@@ -493,6 +497,50 @@ for (const lg of ['nba', 'nfl']) {
   const elite = mk(); elite.allowed = {rank: 2, n: 30, val: 10, lg: 22};
   ok('v2.2 elite cut: internal 2/30 shows v2.2 rank 29 stingiest, still mechanical cut',
     COW.evaluate(elite, 'over').gates.some(g => /elite positional defense.*v2.2 rank 29/.test(g)));
+}
+/* ---- Parameters v2.3 Dec 27, 2026 ---- */
+{
+  const cf = mk(); cf.m.over.odds = -110; cf.books = [['BookA', -110, -110]];
+  ok('v2.3 coin-flip strict gate Final<60 + flag',
+    COW.evaluate(cf, 'over').gates.some(g => /coin-flip/.test(g))
+    && COW.evaluate(cf, 'over').v23.coin_flip === true);
+  const combo = mk({stat: 'pra', label: 'Pts+Reb+Ast', line: 30.5, proj: 33,
+    vals: [32,31,34,33,35,32,31,34,33,32], avg: {season: 32.7, l10: 32.7, l5: 32.4, l3: 33, median: 32.5}});
+  combo.m.over.odds = -100; combo.books = [['BookA', -100, -110]];
+  ok('v2.3 combo surcharge gate + not best-eligible',
+    COW.evaluate(combo, 'over').gates.some(g => /combo surcharge/.test(g))
+    && COW.evaluate(combo, 'over').v23.best_eligible === false);
+  const loud = mk({stat: 'points', label: 'Points', line: 20.5, proj: 28,
+    vals: [27,28,26,29,27,28,26,27,28,27], avg: {season: 27.3, l10: 27.3, l5: 27.2, l3: 27.3, median: 27}});
+  loud.m.over.odds = 130; loud.books = [['BookA', 130, -150]];
+  const loudEv = COW.evaluate(loud, 'over');
+  ok('v2.3 edge>8% re-verify flag, never grade A', loudEv.edge > 0.08 && loudEv.v23.reverify && loudEv.confidence !== 'A');
+  const th = mkThrees(); th.m.over.odds = -140; th.books = [['BookA', -140, 120]];
+  const thEv = COW.evaluate(th, 'over');
+  ok('v2.3 threes -140 weakest flag + grade C', thEv.confidence === 'C' && thEv.v23.flags.some(f => /weakest/.test(f)));
+  function bestLeg() {
+    const q = mk({stat: 'points', label: 'Points', line: 20.5, proj: 23.5,
+      vals: [22,23,21,24,22,21,18,19,17,20], avg: {season: 20.7, l10: 20.7, l5: 19, l3: 18.7, median: 21}});
+    q.allowed = {rank: 18, n: 30, val: 24, lg: 22}; /* v2.3 rank 13 flagged */
+    q.ctx.starter = false; q.ctx.starter_share = 0.5;
+    q.pm = {proj: 25, l10: 25, low: 23, high: 27, notes: []}; q.ctx.pm = q.pm;
+    q.m.over.odds = -100; q.books = [['BookA', -100, -110]];
+    return q;
+  }
+  const bEv = COW.evaluate(bestLeg(), 'over');
+  ok('v2.3 best-available loosened: 6/10+median, rank13, bench25 flagged, strict-ineligible',
+    bEv.v23.best_eligible === true && bEv.eligible === false && bEv.v23.flags.length >= 2);
+  const fake = (id, odds, score) => ({id: id, pid: id, player: id, game: id, stat: 'points',
+    label: 'Points', side: 'over', line: 20.5, m: {over: {odds: odds}},
+    cow: {score: score, gates: [], mechanical: [], fails: [], matchup: {pts: 0}}});
+  const picked = COW.pickLegs([fake('a', -110, 90), fake('b', -115, 89), fake('c', -100, 88), fake('d', -125, 87), fake('e', -100, 86)], {max: 4});
+  ok('v2.3 pickLegs coin-flip max1 and never weakest/last slot',
+    picked.filter(p => COW.isCoinFlip(p.m.over.odds)).length === 1
+    && !COW.isCoinFlip(picked[picked.length - 1].m.over.odds));
+  const Lba = applySyn(Array.from({length: 8}, () => bestLeg()));
+  ok('v2.3 best-available card built with stake guidance <=1/4 single',
+    Lba.cow_cards.best_available.legs.length >= 1
+    && /1\/4/.test(Lba.cow_cards.best_available.stake_guidance || ''));
 }
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
