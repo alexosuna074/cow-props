@@ -380,8 +380,8 @@
         (f.watchOnly && picks.length ? ' · watch list, nothing clears the bar' : '') +
         '</span></div>' +
       recordStrip() + tabs + pills + slideHtml(shown) + alerts + rows + watch + rejected + starters + more +
-      '<p class="sub v4front-foot">Standing-prompt method: Final % = 40% model + 60% market de-vig, ' +
-      'min edge 5%, RECHECK >20pp, bottom-10 matchup, no filler. Grade pill = DvP rank only. ' +
+      '<p class="sub v4front-foot">Parameters v2.2 (Dec 27, 2026): Final % = 50% model + 50% market de-vig - 2.5pp, ' +
+      'min edge 5%, RECHECK >25pp props, v2.2 matchup rank 1-10 (1 = most allowed; table below still internal rank, 30 = softest), no filler. Grade pill = DvP rank only. ' +
       'Singles and cards live in Cow Cards; every market is in Full board / Matchups.</p>';
   }
   if (typeof window !== 'undefined')
