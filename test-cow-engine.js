@@ -89,7 +89,7 @@ function leg(over) {
 }
 let p = leg({player: 'Kyle Kuzma'}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
 ok('banned player is gated even with a great line', p.cow.gates.includes('banned player') && !p.cow.eligible);
-for (const nm of ['Devin Booker', 'Noah Clowney', 'Onyeka Okongwu', 'Stephon Castle', 'Charles Bassey', 'Toumani Camara']) {
+for (const nm of ['Devin Booker', 'Noah Clowney', 'Onyeka Okongwu', 'Stephon Castle', 'Charles Bassey', 'Toumani Camara', 'Ayo Dosunmu']) {
   p = leg({player: nm}); COW.apply({meta: {}, lg: {nba: {props: [p], picks: [], parlays: []}}});
   ok(nm + ' banned', p.cow.gates.includes('banned player') && !p.cow.eligible);
 }
