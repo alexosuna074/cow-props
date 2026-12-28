@@ -22,8 +22,8 @@ for (const lg of Object.keys(D.lg)) {
   ok(lg + ': every prop has matchup verdict, trigger text, reason, risk',
     L.props.every(p => p.cow && ['helps', 'neutral', 'fights'].includes(p.cow.matchup.verdict)
       && p.cow.trigger.text && p.cow.reason.length > 40 && p.cow.risk.length > 10));
-  ok(lg + ': v6 Final% = 40% model + 60% market - 5pp shrink Dec 24, edge/fair/walk-away present', L.props.every(p =>
-    Math.abs(p.cow.final_p - Math.max(0.01, 0.4 * p.cow.model_p + 0.6 * p.cow.market_p - 0.05)) < 1e-9
+  ok(lg + ': v2.2 Final% = 50% model + 50% market - 2.5pp Dec 27, edge/fair/walk-away present', L.props.every(p =>
+    Math.abs(p.cow.final_p - Math.max(0.01, 0.5 * p.cow.model_p + 0.5 * p.cow.market_p - 0.025)) < 1e-9
     && p.cow.fair_odds != null && p.cow.walk_away_odds != null && ['A','B','C'].includes(p.cow.confidence)));
   ok(lg + ': excluded legs score at most 59',
     L.props.filter(p => p.cow.gates.length).every(p => p.cow.score <= 59));
@@ -291,7 +291,7 @@ function failChip(q, side, id) {
 {
   const minor = mk(); failChip(minor, 'over', 'F4');
   const minorEv = COW.evaluate(minor, 'over');
-  const near = mk(); near.sd = 11; near.m.over.odds = 125; near.m.under.odds = -115; near.books = [['BookA', 125, -115]];
+  const near = mk(); near.sd = 11; near.m.over.odds = -100; near.m.under.odds = 90; near.books = [['BookA', -100, 90]]; /* v2.2 fixture recalibrated Dec 27: 50/50-2.5 raised edge */
   const nearEv = COW.evaluate(near, 'over');
   const cleanEv = COW.evaluate(mk(), 'over');
   ok('v4 stretch: score<90 and near-floor labeled with reason; clean leg not stretch',
@@ -398,16 +398,16 @@ for (const lg of ['nba', 'nfl']) {
 /* ---- v6 standing-prompt gates ---- */
 {
   const q = mk(); const ev = COW.evaluate(q, 'over');
-  ok('v6 Final% math: 40/60 blend -5pp shrink, edge>=5 qualifies, fair+walk-away+confidence',
-    Math.abs(ev.final_p - Math.max(0.01, 0.4 * ev.model_p + 0.6 * ev.market_p - 0.05)) < 1e-9
+  ok('v2.2 Final% math: 50/50 blend -2.5pp, edge>=5 qualifies, fair+walk-away+confidence',
+    Math.abs(ev.final_p - Math.max(0.01, 0.5 * ev.model_p + 0.5 * ev.market_p - 0.025)) < 1e-9
     && ev.edge >= 0.05 && ev.eligible && ev.fair_odds != null
     && ev.walk_away_odds != null && ['A','B','C'].includes(ev.confidence));
   const thin = mk(); thin.m.over.odds = -150; thin.m.under.odds = 130; thin.books = [['B', -150, 130]];
   ok('v6 min edge: thin Final edge gated', COW.evaluate(thin, 'over').gates.some(g => /below 5% min edge/.test(g)));
   const rec = mk({proj: 30, sd: 5}); rec.m.over.odds = 150; rec.m.under.odds = -180; rec.books = [['B', 150, -180]];
-  ok('v6 RECHECK: model-market >20pp excluded', COW.evaluate(rec, 'over').gates.some(g => /RECHECK/.test(g)));
+  ok('v2.2 RECHECK: model-market >25pp excluded', COW.evaluate(rec, 'over').gates.some(g => /RECHECK/.test(g)));
   const mu = mk(); mu.allowed = {rank: 15, n: 30, val: 22, lg: 22};
-  ok('v6 bottom-10 matchup required for overs', COW.evaluate(mu, 'over').gates.some(g => /bottom-10/.test(g)));
+  ok('v2.2 rank 1-10 matchup required for overs (internal rank 15/30 = v2.2 16)', COW.evaluate(mu, 'over').gates.some(g => /v2.2 rank 1-10/.test(g)));
   const form = mk({vals: [26, 25, 24, 26, 25, 24, 26, 18, 17, 16]});
   ok('v6 points form: L3 above line + 70% L10 required', COW.evaluate(form, 'over').gates.some(g => /form filter/.test(g)));
   const wait = mk(); wait.pm = null; wait.ctx.pm = null;
@@ -484,6 +484,15 @@ for (const lg of ['nba', 'nfl']) {
   retFull.ctx.starter = true; retFull.pm = {proj: 32, low: 30, high: 34, notes: []}; retFull.ctx.pm = retFull.pm;
   ok('Dec26 fix: confirmed starter 30+ proj min return not WAIT-cut',
     !COW.evaluate(retFull, 'over').gates.some(g => /return-from-absence/.test(g)));
+}
+/* ---- Parameters v2.2 Dec 27, 2026: rank display + RECHECK boundary ---- */
+{
+  const soft = mk(); soft.allowed = {rank: 29, n: 30, val: 28, lg: 22};
+  ok('v2.2 rank display: internal 29/30 soft shows v2.2 rank 2 (1=most allowed), gate unchanged',
+    /v2.2 rank 2 of 30/.test(COW.evaluate(soft, 'over').matchup.text));
+  const elite = mk(); elite.allowed = {rank: 2, n: 30, val: 10, lg: 22};
+  ok('v2.2 elite cut: internal 2/30 shows v2.2 rank 29 stingiest, still mechanical cut',
+    COW.evaluate(elite, 'over').gates.some(g => /elite positional defense.*v2.2 rank 29/.test(g)));
 }
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
