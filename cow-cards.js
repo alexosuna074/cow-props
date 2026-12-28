@@ -5,7 +5,7 @@
 const CC_KEY = 'cow_cards_seen';
 function ccSnapshot(cards) {
   const snap = {};
-  const all = [...(cards.windows || []), ...(cards.per_game || []), cards.best].filter(Boolean);
+  const all = [...(cards.windows || []), ...(cards.per_game || []), cards.best, cards.best_available].filter(Boolean);
   all.forEach(c => { snap[c.kind + '|' + c.name.replace(/ \(\d+ legs\)/, '')] =
     (c.legs || []).map(l => l.id + '|' + l.side + '|' + l.line + '|' + l.odds); });
   return snap;
@@ -44,6 +44,7 @@ function ccLeg(l, i) {
     <div class="cowrow"><span class="cowpill ${esc(l.cow.matchup)}">Matchup ${esc(l.cow.matchup)} · #${l.matchup_rank} on card</span>
       <span class="cowpill trig">${esc(l.trigger)}</span></div>
     ${stale ? '<div class="warn ccstale">Stale leg: the line has moved past the trigger. Drop it or re-price at your book before playing.</div>' : ''}
+    ${(l.v23_flags && l.v23_flags.length) ? `<div class="warn ccflags"><b>v2.3 flags:</b> ${l.v23_flags.map(esc).join(' · ')}</div>` : ''}
     <p class="cowreason">${esc(l.reason)}</p>
     <p class="cowrisk"><b>Risk:</b> ${esc(l.risk)}</p>
     <details class="cctrail"><summary>Reasoning trail — how Cow got here</summary>
@@ -113,10 +114,11 @@ function viewCowCards() {
     `<div class="leg" data-open="${esc(p.id)}"><span class="sidebadge ${p.side === 'over' ? 'o' : 'u'}">${p.side.toUpperCase()}</span>
      <div class="n">${esc(p.player)} ${num(p.line)} ${esc(p.label)}<s>${esc(w.why)} · ${esc(p.cow.trigger.text)}</s></div><b class="odds">${p.score}</b></div>` : ''; }).join('');
   return `<h1>${cowMark(30)}Cow's Cards</h1>
-  <div class="sub">Chosen the exact way Cow picks in chat: super-deep scan of every player and market (steals/blocks scanned, never carded), Dec 1 parameters in order, matchup ranked on every leg as a flag not a veto, flagged or minutes risk is a drop, weakest leg named. ${esc(cards.scope.note)} Scanned ${cards.scope.scanned}, ${cards.scope.eligible} clear the bar. Living cards: rebuilt on every 15-minute refresh, locked at tip.</div>
+  <div class="sub">Chosen the exact way Cow picks in chat: super-deep scan of every player and market (steals/blocks scanned, never carded), parameters v2.3 in order — strict cards go short or empty with no filler, and the Best Available card always fills 3-4 flagged legs (small stake only) from unused players. Hard cuts (injury, elite matchup, minutes risk, bans, no repeats) apply to both; weakest leg named. ${esc(cards.scope.note)} Scanned ${cards.scope.scanned}, ${cards.scope.eligible} clear the strict bar. Living cards: rebuilt on every 15-minute refresh, locked at tip.</div>
   ${banner}
   ${sweatPanel()}
   ${ccCard(cards.best)}
+  ${ccCard(cards.best_available)}
   ${cards.windows.map(ccCard).join('')}
   <h2 class="ccsec">Per game</h2>
   ${cards.per_game.map(ccCard).join('')}
@@ -127,7 +129,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-ccslip]'); if (!b) return;
   const [kind, name] = b.dataset.ccslip.split('|');
   const cards = L().cow_cards || {};
-  const c = [cards.best, ...(cards.windows || []), ...(cards.per_game || [])].find(x => x && x.kind === kind && x.name === name);
+  const c = [cards.best, cards.best_available, ...(cards.windows || []), ...(cards.per_game || [])].find(x => x && x.kind === kind && x.name === name);
   if (!c) return;
   c.legs.forEach(l => {
     if (!SLIP.legs.some(x => x.id === l.id && x.side === l.side && x.lg === S.lg))
