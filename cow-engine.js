@@ -149,11 +149,14 @@
   }
   function gapAt(p, side, line) { return line > 0 ? (side === 'over' ? (p.proj - line) / line : (line - p.proj) / line) : 0; }
   function needGap(stat) { return SINGLE[stat] ? 0.20 : 0.15; }
-  /* Parameters v2.3 (adopted Dec 27, 2026): price discipline + combos
-     surcharge + loosened flagged best-available. Coin-flip -119..-105
-     went 14-28 in the log: max 1 per parlay, never weakest. Combos
-     7-12: surcharge, combo-wins-equal dropped. Claimed edge >8% hit
-     38.6%: re-verify flag, never grade A on edge alone. */
+  /* Parameters v2.3 (adopted Dec 27, 2026; 3-4 leg amendment same day,
+     Alejandro: "you gotta do it so it's 3-4 leggers that's what i play"):
+     best-available ALWAYS fills 4 (3 only if hard cuts leave <4), because
+     that is the product he plays. Coin-flip -119..-105 (14-28 log) and
+     combo surcharge (combos 7-12) are ranking/flag/stake penalties in
+     best-available, NOT hard cuts that shrink the card; strict gates keep
+     them. Hard cuts intact: injury/verify/elite/script/bans/no-repeat/
+     threes-anchor. Claimed edge >8% hit 38.6%: re-verify, never A alone. */
   var COMBO = {pra: 1, pr: 1, pa: 1, ra: 1, rr_yards: 1};
   function isCoinFlip(odds) { return odds != null && odds <= -105 && odds >= -119; }
   function priceBand(odds) {
@@ -507,7 +510,7 @@
     var v23flags = [], bestOk = side === 'over' && !isBanned(p) && !isStealsBlocks(p) &&
       !statusBlocked(p) && p.line > 0.5 && edge >= 0;
     if (reverify) v23flags.push('RE-VERIFY: claimed edge >8% (log: edge>=8% hit 38.6%)');
-    if (isCoinFlip(m.odds)) v23flags.push('coin-flip price ' + m.odds + ': max 1 per parlay, never weakest');
+    if (isCoinFlip(m.odds)) v23flags.push('coin-flip price ' + m.odds + ': ranking/stake penalty in best-available (strict: max 1, never weakest)');
     if (p.stat === 'threes' && m.odds != null && m.odds <= -140) v23flags.push('threes at ' + m.odds + ': weakest leg only');
     if (bestOk) {
       var hardRe = /illness|WAIT:|elite positional|banned player|steals\/blocks|threes leg without|app-only/;
@@ -533,9 +536,16 @@
       var spB = Math.abs((p.ctx && p.ctx.spread) || 0);
       if (SINGLE[p.stat] && spB > 10.5) bestOk = false;
       else if (spB >= 8.5) v23flags.push('blowout spread ' + fmt(spB) + ' flagged (best-available to 10.5)');
-      if (COMBO[p.stat] && !(edge >= 0.08 && gap >= 0.20)) bestOk = false;
+      if (COMBO[p.stat] && !(edge >= 0.08 && gap >= 0.20))
+        v23flags.push('combo surcharge missed (edge ' + r1(edge * 100) + '%, gap ' + Math.round(gap * 100) + '% vs 8%/20%): ranking/stake penalty in best-available, strict cut stands');
       if (edge < 0.05) v23flags.push('best-available edge ' + r1(edge * 100) + '% below strict 5%');
     }
+    var v23penalty = (isCoinFlip(m.odds) ? 4 : 0) +
+      (COMBO[p.stat] && !(edge >= 0.08 && gap >= 0.20) ? 4 : 0) +
+      (edge < 0 ? 4 : edge < 0.05 ? 2 : 0) + v23flags.length;
+    var v23fill = side === 'over' && !isBanned(p) && !isStealsBlocks(p) &&
+      !statusBlocked(p) && p.line > 0.5 &&
+      !gates.some(function (g) { return /illness|WAIT:|elite positional|banned player|steals\/blocks|threes leg without|app-only|listed Out/.test(g); });
     return {side: side, score: score, raw: r1(raw), tier: tier, gates: gates,
       model_p: fm.model_p, market_p: fm.market_p, final_p: fm.final_p,
       fair_odds: fm.fair_odds, walk_away_odds: fm.walk_away_odds,
@@ -546,7 +556,7 @@
       injMin: injMin, regime: regime, matesOut: mates,
       stretch: stretchReasons.length > 0,
       stretch_reason: stretchReasons.length ? stretchReasons.join('; ') : null,
-      v23: {flags: v23flags, best_eligible: bestOk, price_band: priceBand(m.odds),
+      v23: {flags: v23flags, best_eligible: bestOk, fill_eligible: v23fill, penalty: v23penalty, price_band: priceBand(m.odds),
         coin_flip: isCoinFlip(m.odds), combo: !!COMBO[p.stat], reverify: reverify,
         shadow_p: Math.max(0, fm.final_p - 0.075)},
       eligible: !gates.length && edge >= 0.05};
@@ -754,16 +764,24 @@
     }).sort(function (a, b) { return (b.cow.score - a.cow.score) || (b.cow.matchup.pts - a.cow.matchup.pts); });
   }
   function bestAvailablePool(L) {
-    /* v2.3 best-available: loosened flagged pool, hard cuts intact,
-       earliest slate only. Delivered alongside strict, small stake. */
+    /* v2.3 3-4 amendment: primary loosened pool first, then fill pool
+       (hard cuts intact, loosened-gate misses flagged) so best-available
+       fills 4; 3 only when hard cuts/no-repeat leave fewer. Ranked by
+       score minus coin-flip/combo/edge penalties. Earliest slate only. */
     var slate = slateDateFor(L);
-    return L.props.filter(function (p) {
-      if (p.side !== 'over' || !p.cow || !p.cow.v23 || !p.cow.v23.best_eligible) return false;
+    function ok(p, primary) {
+      if (p.side !== 'over' || !p.cow || !p.cow.v23) return false;
+      if (primary ? !p.cow.v23.best_eligible : !(p.cow.v23.fill_eligible && !p.cow.v23.best_eligible)) return false;
       if (isBanned(p) || isStealsBlocks(p) || statusBlocked(p) || p.cow.off_slate) return false;
       var d = etDate(p.start);
-      if (slate && d && d !== slate) return false;
-      return true;
-    }).sort(function (a, b) { return (b.cow.score - a.cow.score) || (b.cow.matchup.pts - a.cow.matchup.pts); });
+      return !(slate && d && d !== slate);
+    }
+    function rank(a, b) {
+      return ((b.cow.score - (b.cow.v23.penalty || 0)) - (a.cow.score - (a.cow.v23.penalty || 0))) ||
+        (b.cow.matchup.pts - a.cow.matchup.pts);
+    }
+    return L.props.filter(function (p) { return ok(p, true); }).sort(rank)
+      .concat(L.props.filter(function (p) { return ok(p, false); }).sort(rank));
   }
   function pickLegs(pool, opts) {
     /* Alejandro Dec 16 late: max ONE threes leg per card; points/combos carry.
@@ -773,6 +791,7 @@
        the top 2 is reconsidered once two legs are in, in score order. */
     while (legs.length < opts.max) {
       var idx = -1;
+      for (var pass = 0; pass < 2 && idx < 0; pass++) {
       for (var i = 0; i < remaining.length; i++) {
         var p = remaining[i];
         if (pp[p.pid] || usedHas(opts, p) || (opts.used && opts.used['pid:' + p.pid])) continue;
@@ -786,13 +805,18 @@
         /* v2.3 price discipline: coin-flip max 1, never weakest (not the
            last slot, so a lower-scored leg sits below it); plus max 1. */
         var pOdds = p.m[p.side] && p.m[p.side].odds;
-        if (isCoinFlip(pOdds) && (coinFlips >= 1 || legs.length >= opts.max - 1)) continue;
-        if (pOdds != null && pOdds > 0 && plusMoney >= 1) continue;
+        /* v2.3 3-4 amendment: in best-available, coin-flip/plus-money caps
+           and per-game cap are first-pass preferences (ranking penalty),
+           relaxed on pass 2 so the card fills 3-4. Strict cards keep caps. */
+        var soft = opts.best && pass === 1;
+        if (!soft && isCoinFlip(pOdds) && (coinFlips >= 1 || legs.length >= opts.max - 1)) continue;
+        if (!soft && pOdds != null && pOdds > 0 && plusMoney >= 1) continue;
         if (opts.game && String(p.game) !== String(opts.game)) continue;
         if (opts.window && tipWindow(p.start) !== opts.window) continue;
-        if (!opts.perGame && !opts.noCap && (gp[p.game] || 0) >= 2) continue;
-        if (p.cow.regime && !p.cow.regime.exempt && legs.length < 2) continue;
+        if (!soft && !opts.perGame && !opts.noCap && (gp[p.game] || 0) >= 2) continue;
+        if (!soft && p.cow.regime && !p.cow.regime.exempt && legs.length < 2) continue;
         idx = i; break;
+      }
       }
       if (idx < 0) break;
       var leg = remaining.splice(idx, 1)[0];
@@ -877,18 +901,26 @@
       'Strongest legs from players not already used on a window card (no-repeat rule); short beats repeat exposure.', bestLegs, 1), bestLegs, 'best', L)
       || {kind: 'best', name: 'Best of the Night (0 legs)', legs: [],
           empty: 'No qualifying unused players left after the window cards (no-repeat rule). Best dropped rather than repeating exposure.'};
-    /* v2.3 best-available 4: loosened flagged legs from unused players,
-       always attempted per league, stake <=1/4 single. */
+    /* v2.3 best-available 3-4 (amended Dec 27): ALWAYS fills 4 from
+       unused players, 3 only if hard cuts/no-repeat leave fewer; that is
+       the product Alejandro plays. Coin-flip/combo = flags + stake penalty. */
     var baLegs = pickLegs(bestAvailablePool(L), {max: 4, used: used, best: true});
     baLegs.forEach(function (p) { used[p.id] = 1; used['pid:' + p.pid] = 1; });
-    cards.best_available = enrichCard(buildCard('Best Available 4 (' + baLegs.length + ' legs)',
-      'Parameters v2.3 best-available: loosened flagged gates, hard cuts intact, flags named per leg. Small stake only (<=1/4 of a single); strict singles/2-legger lead.', baLegs, 1), baLegs, 'best_available', L)
-      || {kind: 'best_available', name: 'Best Available 4 (0 legs)', legs: [],
-          empty: 'No best-available legs clear even the loosened v2.3 flagged gates from unused players.'};
+    cards.best_available = enrichCard(buildCard('Best Available ' + baLegs.length + '-Legger (' + baLegs.length + ' legs)',
+      'Parameters v2.3 best-available 3-4: fills 4 (3 only if hard cuts leave fewer), loosened flagged gates, hard cuts intact, coin-flip/combo flags named per leg. Small stake only (<=1/4 of a single); strict singles/2-legger still shown.', baLegs, 1), baLegs, 'best_available', L)
+      || {kind: 'best_available', name: 'Best Available (0 legs)', legs: [],
+          empty: 'Hard cuts/no-repeat left no best-available legs from unused players.'};
     if (cards.best_available.legs && cards.best_available.legs.length) {
-      cards.best_available.stake_guidance = 'v2.3: stake <= 1/4 of a single stake; show the 3-leg version when the 4th leg is flagged.';
+      var baCoin = baLegs.filter(function (p) { return p.cow.v23 && p.cow.v23.coin_flip; }).length;
+      var baCombo = baLegs.filter(function (p) { return p.cow.v23 && p.cow.v23.combo; }).length;
+      cards.best_available.coin_flip_legs = baCoin;
+      cards.best_available.combo_legs = baCombo;
+      cards.best_available.stake_guidance = 'v2.3 3-4: stake <= 1/4 of a single stake' +
+        (baCoin > 1 ? '; ' + baCoin + ' coin-flip legs flagged, stake penalty applied' : '') +
+        (baCombo ? '; ' + baCombo + ' combo leg(s) flagged' : '') + '.';
       cards.best_available.stake_note = (cards.best_available.stake_note || '') + ' ' + cards.best_available.stake_guidance;
-      if (cards.best_available.stake > 6) cards.best_available.stake = 6;
+      var baCap = baCoin > 1 ? 4 : 6;
+      if (cards.best_available.stake > baCap) cards.best_available.stake = baCap;
     }
     var slate = slateDateFor(L);
     (L.games || []).forEach(function (g) {
@@ -939,7 +971,7 @@
   function apply(D) {
     if (!D || !D.lg) return D;
     D.meta = D.meta || {};
-    D.meta.cow_engine = 'Cow Props Parameters v2.3 adopted Dec 27 2026 (strict gates unchanged; best-available loosened flagged form6/10+median gap10 matchup11-15 bench24+; coin-flip -119..-105 max1 never weakest; combo surcharge edge>=8+gap>=20; edge>8 re-verify not A; threes B <=-130 weakest -140+; singles/2-legger lead, best-4 stake <=1/4 single) on v2.2 base: Final% 50% model (normal points/combos, Poisson/neg-bin counting) + 50% market de-vig both sides - 2.5pp, min edge 5% props, RECHECK >25pp props/>15pp team, v2.2 rank 1=most allowed (internal rank n=softest, gates unchanged), cardable matchup v2.2 1-10, elite cut v2.2 NBA 25-30/NFL 27-32, L3+70% L10 points/rebounds, no filler/no forced cards, walk-away + confidence A/B/C, rejected closest misses; plus v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Booker/Kuzma/Clowney/Okongwu/Castle (Castle banned for life Dec 25, 2026); picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
+    D.meta.cow_engine = 'Cow Props Parameters v2.3 adopted Dec 27 2026 (strict gates unchanged; best-available loosened flagged form6/10+median gap10 matchup11-15 bench24+; best-available always 3-4 legger (4 default, 3 only hard cuts); coin-flip/combo = ranking/flag/stake penalties in best-available, strict gates keep max1/surcharge/Final>=60; edge>8 re-verify not A; threes B <=-130 weakest -140+; strict singles/2-legger shown, best stake <=1/4 single) on v2.2 base: Final% 50% model (normal points/combos, Poisson/neg-bin counting) + 50% market de-vig both sides - 2.5pp, min edge 5% props, RECHECK >25pp props/>15pp team, v2.2 rank 1=most allowed (internal rank n=softest, gates unchanged), cardable matchup v2.2 1-10, elite cut v2.2 NBA 25-30/NFL 27-32, L3+70% L10 points/rebounds, no filler/no forced cards, walk-away + confidence A/B/C, rejected closest misses; plus v5 Dec 22 2026: Dec 1 parameters + Dec 20 mechanical-cut gate (overs-only headline/cards, elite DvP rank<=6 cut, gap<15% cut, illness/minutes cut, reb/ast extreme-only, max 1 threes, matchup-first ranking), trigger lines, bans Booker/Kuzma/Clowney/Okongwu/Castle (Castle banned for life Dec 25, 2026); picks p>=55%, edge>=+2, dynamic max 8, earliest ET slate date only';
     Object.keys(D.lg).forEach(function (lg) {
       var L = D.lg[lg];
       var slateDate = slateDateFor(L, D.meta, lg);
