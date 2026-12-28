@@ -5,7 +5,7 @@
    teammate competition, last-3 trend + floor, 70%+ L10 hit rate, 15%+ gap
    (20%+ for rebound/assist/RA), usage + script. House rules: main lines only,
    no steals/blocks, no cold-shooter unders, no repeats across cards,
-   minutes-risk = drop, overs-only headline/cards (unders app-only), Booker/Kuzma/Clowney/Okongwu/Castle/Bassey/Camara banned (Castle Dec 25, Bassey+Camara Dec 26, 2026; Olave ban lifted Dec 20, 2026). Dec 26 Christmas fix: Q/returning-teammate WAIT gate, no-repeat player across window+Best cards, points-leg confidence cap.
+   minutes-risk = drop, overs-only headline/cards (unders app-only), Booker/Kuzma/Clowney/Okongwu/Castle/Bassey/Camara/Dosunmu banned (Castle Dec 25, Bassey+Camara Dec 26, Dosunmu Dec 27, 2026; Olave ban lifted Dec 20, 2026). Dec 26 Christmas fix: Q/returning-teammate WAIT gate, no-repeat player across window+Best cards, points-leg confidence cap.
    Every leg gets a matchup verdict, a play/drop trigger, a plain-English
    reason and a named risk. Probabilities stay shrunk toward the market
    (the pipeline's p); edge is capped so one loud number can't run the board.
@@ -20,7 +20,7 @@
    (later-date props stay browsable, flagged off-slate). */
 (function (root) {
   'use strict';
-  var BANNED = [/devin booker/i, /kyle kuzma/i, /noah clowney/i, /onyeka okongwu/i, /stephon castle/i, /charles bassey/i, /toumani camara/i];
+  var BANNED = [/devin booker/i, /kyle kuzma/i, /noah clowney/i, /onyeka okongwu/i, /stephon castle/i, /charles bassey/i, /toumani camara/i, /ayo dosunmu/i];
   var SINGLE = {assists: 1, rebounds: 1, ra: 1};            // noisy single-stat legs
   var NOISE = {points: 1.00, threes: 0.90, pra: 0.92, pr: 0.92, pa: 0.92, ra: 0.84,
     assists: 0.78, rebounds: 0.78, rushing_yards: 1.00, carries: 0.98, receptions: 0.98,
