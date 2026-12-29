@@ -21,6 +21,20 @@
 (function (root) {
   'use strict';
   var BANNED = [/devin booker/i, /kyle kuzma/i, /noah clowney/i, /onyeka okongwu/i, /stephon castle/i, /charles bassey/i, /toumani camara/i, /ayo dosunmu/i];
+  /* Dec 28, 2026 miss-fix: actual role that night, not listed position.
+     White played PG (feed bucket SG) and Tatum SF (feed PF); the DvP
+     matchup claimed off the wrong bucket flipped soft->elite and the
+     card had to be withdrawn. If the feed bucket disagrees with the
+     verified role, the matchup number is for the wrong position: cut
+     until the pipeline supplies DvP for the actual bucket. */
+  var POSITION_ROLE = {'derrick white': 'PG', 'jayson tatum': 'SF'};
+  function positionBucketMismatch(p) {
+    if (p.lg !== 'nba') return null;
+    var role = POSITION_ROLE[String(p.player || '').trim().toLowerCase()];
+    if (!role || !p.pos || String(p.pos).toUpperCase() === role) return null;
+    return 'position bucket unverified: feed lists ' + p.pos + ', actual role ' + role +
+      ' (DvP is for the wrong bucket, mechanical cut)';
+  }
   var SINGLE = {assists: 1, rebounds: 1, ra: 1};            // noisy single-stat legs
   var NOISE = {points: 1.00, threes: 0.90, pra: 0.92, pr: 0.92, pa: 0.92, ra: 0.84,
     assists: 0.78, rebounds: 0.78, rushing_yards: 1.00, carries: 0.98, receptions: 0.98,
@@ -272,6 +286,7 @@
     var ill = illnessFlag(p); if (ill) cuts.push(ill);
     if (side === 'over') { var ret = returnFlag(p); if (ret) cuts.push(ret); }
     var mr = minutesRisk(p); if (mr) cuts.push('minutes risk (' + mr + '): mechanical cut');
+    var pbm = positionBucketMismatch(p); if (pbm && side === 'over') cuts.push(pbm);
     if (side === 'over' && a && a.rank != null && a.n >= 20 && a.rank <= 6)
       cuts.push('elite positional defense: ' + p.opp + ' v2.2 rank ' + (a.n + 1 - a.rank) + ' of ' + a.n +
         ' (1 = most allowed) vs ' + p.pos + ' ' + p.label.toLowerCase() + ' (6 stingiest, mechanical cut, matchup-first)');
@@ -513,7 +528,7 @@
     if (isCoinFlip(m.odds)) v23flags.push('coin-flip price ' + m.odds + ': ranking/stake penalty in best-available (strict: max 1, never weakest)');
     if (p.stat === 'threes' && m.odds != null && m.odds <= -140) v23flags.push('threes at ' + m.odds + ': weakest leg only');
     if (bestOk) {
-      var hardRe = /illness|WAIT:|elite positional|banned player|steals\/blocks|threes leg without|app-only/;
+      var hardRe = /illness|WAIT:|elite positional|position bucket|banned player|steals\/blocks|threes leg without|app-only/;
       if (gates.some(function (g) { return hardRe.test(g); })) bestOk = false;
       var med = medianVal(p);
       if (!(hr.rate >= 0.6 && med != null && med > p.line)) bestOk = false;
@@ -545,7 +560,7 @@
       (edge < 0 ? 4 : edge < 0.05 ? 2 : 0) + v23flags.length;
     var v23fill = side === 'over' && !isBanned(p) && !isStealsBlocks(p) &&
       !statusBlocked(p) && p.line > 0.5 &&
-      !gates.some(function (g) { return /illness|WAIT:|elite positional|banned player|steals\/blocks|threes leg without|app-only|listed Out/.test(g); });
+      !gates.some(function (g) { return /illness|WAIT:|elite positional|position bucket|banned player|steals\/blocks|threes leg without|app-only|listed Out/.test(g); });
     return {side: side, score: score, raw: r1(raw), tier: tier, gates: gates,
       model_p: fm.model_p, market_p: fm.market_p, final_p: fm.final_p,
       fair_odds: fm.fair_odds, walk_away_odds: fm.walk_away_odds,
