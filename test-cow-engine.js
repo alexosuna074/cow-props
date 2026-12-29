@@ -552,5 +552,19 @@ for (const lg of ['nba', 'nfl']) {
   ok('v2.3 3-4: strict pickLegs still caps coin-flip max1 never weakest',
     picked.filter(q => COW.isCoinFlip(q.m.over.odds)).length === 1);
 }
+/* Dec 28, 2026 miss-fix: wrong position bucket = wrong DvP = cut. */
+{
+  const w = mk({player: 'Derrick White', pos: 'SG'});
+  const wEv = COW.evaluate(w, 'over');
+  ok('Dec 28: White listed SG vs actual PG role is a mechanical cut, not best/fill eligible',
+    wEv.gates.some(g => /position bucket unverified/.test(g)) && !wEv.eligible
+    && !wEv.v23.best_eligible && !wEv.v23.fill_eligible);
+  const w2 = mk({player: 'Derrick White', pos: 'PG'});
+  ok('Dec 28: White at actual PG bucket is not position-cut',
+    !COW.evaluate(w2, 'over').gates.some(g => /position bucket/.test(g)));
+  const tt = mk({player: 'Jayson Tatum', pos: 'PF'});
+  ok('Dec 28: Tatum listed PF vs actual SF role is a mechanical cut',
+    COW.evaluate(tt, 'over').gates.some(g => /position bucket unverified/.test(g)));
+}
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
