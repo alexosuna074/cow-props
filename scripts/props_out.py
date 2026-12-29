@@ -272,7 +272,12 @@ def log_pick_ids(picks, presented):
     the engine presented nothing (node failure): Python picks filtered to
     overs-only and unbanned, so logging continues without unders."""
     if presented:
-        return set(presented)
+        # Dec 28, 2026 miss-fix: defense in depth — a stale presented
+        # under (Tyrone Tracy u37.5, first logged Dec 23 for the Dec 28
+        # slate, role changed by game day) must never log as a Cow pick,
+        # even if an old engine/Space snapshot presents it. Overs only.
+        return {pid for pid, info in presented.items()
+                if not isinstance(info, dict) or info.get("side", "over") == "over"}
     return {c["id"] for c in picks
             if c.get("side") == "over"
             and str(c.get("player", "")).strip().lower() not in BANNED_PLAYERS}
