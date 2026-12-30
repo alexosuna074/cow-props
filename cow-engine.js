@@ -265,7 +265,16 @@
   /* Dec 26, 2026 miss fix: a player in his first game back from a long
      absence / on a minutes restriction is WAIT, not a pick (Caleb Wilson
      returned after 20 missed games, bench 22 min, rebound leg died).
-     Confirmed starter with 30+ projected minutes is the only exception. */
+     Confirmed starter with 30+ projected minutes is the only exception.
+     Dec 29, 2026 miss fix: Wilson was headline again in his SECOND game
+     back (bench, 18:35, o12.5 pts died at 8) because the note phrasing
+     missed the narrow regex, and Lillard headlined on a stated minutes
+     restriction under the starter-30+ exception (played 25:50; won, but
+     the projection was fiction). So: ramp-up phrasings (second/third
+     game back, working his way back, easing/ramping back, limited
+     minutes) count as return flags, and an explicit minutes
+     restriction/limit/cap overrides the starter exception -- a stated
+     limit means projected minutes cannot be trusted at 30+. */
   function returnFlag(p) {
     var texts = [];
     if (p.status) texts.push(typeof p.status === 'string' ? p.status : (p.status.s || '') + ' ' + (p.status.note || ''));
@@ -274,10 +283,12 @@
       if (typeof n === 'string' && name && n.toLowerCase().indexOf(name) >= 0) texts.push(n);
     });
     var t = texts.join(' ');
-    if (!/minutes restriction|minutes limit|returning from|return from|first game back|missed \d+ (straight )?games/i.test(t)) return null;
+    var restricted = /minutes restriction|minutes limit|minutes cap|minute restriction|minute limit|limited minutes|on a (minutes )?limit|restricted minutes/i.test(t);
+    var returning = /returning from|return from|first game back|second game back|third game back|games? back from|working (his |her |their )?way back|easing back|ramping (back|up)|ramp[- ]up|back in (the )?lineup|cleared to return|missed \d+ (straight )?games/i.test(t);
+    if (!restricted && !returning) return null;
     var pm = p.pm || (p.ctx && p.ctx.pm);
-    if (p.ctx && p.ctx.starter && pm && pm.proj >= 30) return null;
-    return 'WAIT: return-from-absence/minutes restriction, first game back is not a pick (mechanical cut)';
+    if (!restricted && p.ctx && p.ctx.starter && pm && pm.proj >= 30) return null;
+    return 'WAIT: return-from-absence/minutes restriction, first games back are not a pick (mechanical cut)';
   }
   function mechanicalCuts(p, side, hr, gap) {
     var cuts = [], a = p.allowed, pm = p.pm || (p.ctx && p.ctx.pm);
