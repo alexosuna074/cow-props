@@ -451,7 +451,7 @@ function detail() {
   <div class="mhead">${avatar(p)}<div><h1>${esc(p.player)}</h1><div class="sub">${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)} · ${esc(p.pos)} · ${fmtDay(p.start)} ${fmtTime(p.start)}</div></div>
   <div style="margin-left:auto;text-align:right"><span class="pill ${m.full ? 'g' : 'a'}">${m.full ? 'Passes all filters' : m.passes + '/' + (m.F.length + m.H.length) + ' filters · model ' + Math.round(m.p * 100) + '%'}</span></div></div>
   ${flagsHtml(p)}<div class="mk">${mates.map(x => `<button class="${x.id === p.id ? 'on' : ''}" data-open="${esc(x.id)}">${esc(x.label)} ${x.line}</button>`).join('')}</div>
-  <div class="ctl"><div class="seg"><button class="${side === 'over' ? 'on' : ''}" data-side="over">Over</button><button class="${side === 'under' ? 'on' : ''}" data-side="under">Under</button></div>
+  <div class="ctl"><div class="seg"><button class="${side === 'over' ? 'on' : ''}" data-side="over">Over</button></div>
     <button class="step" data-step="-0.5">−</button><input id="lineIn" type="number" step="0.5" value="${line}"><button class="step" data-step="0.5">+</button>
     ${custom ? `<button class="chip" data-resetline>Back to book line ${num(p.line)}</button>` : `<span class="sub">posted line · ${p.n_books} books</span>`}
     <div class="chips" style="margin-left:auto">${[['recent', 'Last games'], ['opp', 'Vs ' + p.opp], ['similar', 'Similar ranked defense']].map(([k, t]) => `<button class="chip ${M.chart === k ? 'on' : ''}" data-chart="${k}">${esc(t)}</button>`).join('')}${M.chart === 'recent' ? [10, 15, 20, 40].map(n => `<button class="chip ${M.n === n ? 'on' : ''}" data-n="${n}">${n === 40 ? 'All' : 'L' + n}</button>`).join('') : ''}</div></div>

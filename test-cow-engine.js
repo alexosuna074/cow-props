@@ -253,8 +253,10 @@ function failChip(q, side, id) {
   others.forEach(q => failChip(q, 'over', 'F4')); /* minor fail, score <80 */
   const L = applySyn([regime, ...others]);
   const picks = pickProps(L);
-  ok('v5 regime under: app-only, never in picks',
-    regime.cow.app_only && picks.length === 2 && !picks.includes(regime));
+  /* Dec 29 overs-only: displayed side is the over, so a regime-under prop
+     can never surface as an under pick/watch/board row at all. */
+  ok('v5 regime under: never displayed as under, never in picks',
+    regime.side === 'over' && !picks.includes(regime));
 }
 
 /* Trade-pending outs do not count as rotation outs. */
@@ -565,6 +567,22 @@ for (const lg of ['nba', 'nfl']) {
   const tt = mk({player: 'Jayson Tatum', pos: 'PF'});
   ok('Dec 28: Tatum listed PF vs actual SF role is a mechanical cut',
     COW.evaluate(tt, 'over').gates.some(g => /position bucket unverified/.test(g)));
+}
+/* Dec 29, 2026 regression (Alejandro: 'only showing unders'): no under in
+   any recommended surface, and no prop's displayed side is ever under. */
+for (const lg of Object.keys(D.lg)) {
+  const L = D.lg[lg], byId = {}; L.props.forEach(p => byId[p.id] = p);
+  const cards = [...(L.cow_cards.windows || []), ...(L.cow_cards.per_game || []),
+    L.cow_cards.best, L.cow_cards.best_available].filter(Boolean);
+  const surfaces = [...L.picks.map(id => byId[id]),
+    ...(L.cow_watch || []).map(w => byId[w.id]),
+    ...(L.cow_rejected || []).map(r => byId[r.id]),
+    ...cards.flatMap(c => (c.legs || []).map(l => byId[l.id] || l)),
+    ...((L.cow_play && L.cow_play.legs) || []).map(l => byId[l.id] || l)];
+  ok(lg + ': Dec29 no under in picks/cards/play/best-available/watch/rejected',
+    surfaces.every(p => p && p.side === 'over'));
+  ok(lg + ': Dec29 every board prop displayed side is over (unders never shown)',
+    L.props.every(p => p.side === 'over'));
 }
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

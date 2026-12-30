@@ -993,7 +993,11 @@
       L.slate_date = slateDate;
       L.props.forEach(function (p) {
         p.ale = {side: p.side, score: p.score, tier_label: p.tier_label};
-        var evs = ['over', 'under'].map(function (s) { return evaluate(p, s); }).filter(Boolean);
+        /* Overs-only law (Dec 19/22, reaffirmed Dec 29: 'only showing unders'):
+           the displayed/judged side is ALWAYS the over. Unders are never
+           picks, cards, play, best-available, watch or board rows; the under
+           price is still read inside finalMath for de-vig only. */
+        var evs = ['over'].map(function (s) { return evaluate(p, s); }).filter(Boolean);
         evs.sort(function (a, b) { return (b.eligible - a.eligible) || ((b.v23 && b.v23.best_eligible ? 1 : 0) - (a.v23 && a.v23.best_eligible ? 1 : 0)) || (b.score - a.score); });
         var ev = evs[0];
         p.side = ev.side; p.score = ev.score; p.tier_label = ev.tier;
@@ -1062,7 +1066,7 @@
           failed: p.cow.gates[0] || 'below min edge'}; });
       L.no_qualifying = picks.length === 0;
       var watchSeen = {};
-      L.cow_watch = L.props.filter(function (p) { return !p.cow.eligible && !p.cow.off_slate && !/banned|steals|Out/.test(p.cow.gates.join(' ')); })
+      L.cow_watch = L.props.filter(function (p) { return p.side === 'over' && !p.cow.eligible && !p.cow.off_slate && !/banned|steals|Out/.test(p.cow.gates.join(' ')); })
         .sort(function (a, b) { return b.cow.score - a.cow.score; })
         .filter(function (p) { if (watchSeen[p.pid]) return false; watchSeen[p.pid] = 1; return true; }).slice(0, 6)
         .map(function (p) { return {id: p.id, why: p.cow.gates[0] || 'edge too thin at this price'}; });

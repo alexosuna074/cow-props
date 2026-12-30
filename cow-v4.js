@@ -334,7 +334,7 @@
         (V4.pfilter === 'all' || p.side === V4.pfilter);
     });
     var pills = '<div class="v4pills" role="group" aria-label="Side filter">' +
-      [['all', 'All sides'], ['over', 'Overs'], ['under', 'Unders']].map(function (f) {
+      [['all', 'Overs only']].map(function (f) {
         return '<button type="button" class="v4pill' + (V4.pfilter === f[0] ? ' on' : '') +
           '" data-v4pfilter="' + f[0] + '">' + f[1] + '</button>';
       }).join('') + '</div>';

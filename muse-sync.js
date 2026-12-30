@@ -18,7 +18,12 @@
   var B = window.MUSE_BOARD, D = window.PROP_DATA;
   if (!B || !D || !D.lg || !D.lg.nba || !B.props || !B.props.length) return;
   var slate = D.meta && D.meta.nba_slate_date;
-  if (slate && B.slateDate && String(slate).slice(0, 10) !== B.slateDate) return;
+  /* Dec 29 fix: pipeline data.js froze on the Dec 26 slate while the Muse
+     board rolled to Dec 30, and the old exact-slate guard rejected the fresh
+     board, so the site showed a 3-day-old board (picks empty -> watch list
+     front, unders included). A NEWER Muse slate now wins over a stale
+     pipeline; only an older Muse slate is ignored. */
+  if (slate && B.slateDate && B.slateDate < String(slate).slice(0, 10)) return;
   var museTs = Date.parse(B.generatedAt || '');
   var pipeTs = Date.parse((D.meta && (D.meta.nba_odds_snapshot || D.meta.generated)) || '');
   if (!isNaN(museTs) && !isNaN(pipeTs) && pipeTs - museTs > 30 * 60000) {
@@ -168,6 +173,7 @@
   if (B.pos_grid) L.pos_grid = B.pos_grid;
   if (B.scope) L.scope = B.scope;
   D.meta = D.meta || {};
+  D.meta.nba_slate_date = B.slateDate;
   D.meta.muse_sync = {generatedAt: B.generatedAt, slateDate: B.slateDate,
     note: 'NBA board is the Muse Space snapshot, synced verbatim'};
   /* Keep the pipeline stamp: poll() compares version.json/data.js
