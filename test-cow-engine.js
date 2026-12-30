@@ -490,6 +490,17 @@ for (const lg of ['nba', 'nfl']) {
   retFull.ctx.starter = true; retFull.pm = {proj: 32, low: 30, high: 34, notes: []}; retFull.ctx.pm = retFull.pm;
   ok('Dec26 fix: confirmed starter 30+ proj min return not WAIT-cut',
     !COW.evaluate(retFull, 'over').gates.some(g => /return-from-absence/.test(g)));
+  /* Dec 29 miss fix: second game back ramp + restriction beats starter exception */
+  const ret2 = mk(); ret2.inj_notes = [ret2.player + ' second game back, working his way back off the bench'];
+  ret2.ctx.starter = false; ret2.pm = {proj: 29, low: 24, high: 32, notes: []}; ret2.ctx.pm = ret2.pm;
+  ok('Dec29 fix: second-game-back ramp leg is WAIT cut even at 29 proj min',
+    COW.evaluate(ret2, 'over').gates.some(g => /return-from-absence/.test(g))
+    && !COW.evaluate(ret2, 'over').eligible);
+  const retR = mk(); retR.inj_notes = [retR.player + ' available on a minutes restriction after 14 games out'];
+  retR.ctx.starter = true; retR.pm = {proj: 32, low: 28, high: 34, notes: []}; retR.ctx.pm = retR.pm;
+  ok('Dec29 fix: stated minutes restriction WAIT-cuts even a starter at 32 proj min',
+    COW.evaluate(retR, 'over').gates.some(g => /return-from-absence/.test(g))
+    && !COW.evaluate(retR, 'over').eligible);
 }
 /* ---- Parameters v2.2 Dec 27, 2026: rank display + RECHECK boundary ---- */
 {
