@@ -20,7 +20,7 @@
    (later-date props stay browsable, flagged off-slate). */
 (function (root) {
   'use strict';
-  var BANNED = [/devin booker/i, /kyle kuzma/i, /noah clowney/i, /onyeka okongwu/i, /stephon castle/i, /charles bassey/i, /toumani camara/i, /ayo dosunmu/i];
+  var BANNED = [/devin booker/i, /kyle kuzma/i, /noah clowney/i, /onyeka okongwu/i, /stephon castle/i, /charles bassey/i, /toumani camara/i, /ayo dosunmu/i, /derrick white/i];
   /* Dec 28, 2026 miss-fix: actual role that night, not listed position.
      White played PG (feed bucket SG) and Tatum SF (feed PF); the DvP
      matchup claimed off the wrong bucket flipped soft->elite and the
@@ -285,7 +285,15 @@
     var t = texts.join(' ');
     var restricted = /minutes restriction|minutes limit|minutes cap|minute restriction|minute limit|limited minutes|on a (minutes )?limit|restricted minutes/i.test(t);
     var returning = /returning from|return from|first game back|second game back|third game back|games? back from|working (his |her |their )?way back|easing back|ramping (back|up)|ramp[- ]up|back in (the )?lineup|cleared to return|missed \d+ (straight )?games/i.test(t);
-    if (!restricted && !returning) return null;
+    /* Dec 30, 2026 miss fix: Shamet headlined twice (PRA+PA, both died)
+       as a reserve in his first games back from a calf absence; chat cut
+       him, the app did not, because the feed note carried only the injury
+       tag (calf, available), no ramp phrasing. A body-part injury tag on
+       a non-starter / sub-30 projection is a return-ramp WAIT; a confirmed
+       starter at 30+ keeps the exception below. */
+    var injuryTag = /\b(calf|hamstring|ankle|knee|groin|quad|achilles|foot|hip|back|shoulder|wrist|hand|elbow|oblique|adductor|toe)\b/i.test(t) &&
+      /available|probable|questionable|game[- ]time|will play|good to go/i.test(t);
+    if (!restricted && !returning && !injuryTag) return null;
     var pm = p.pm || (p.ctx && p.ctx.pm);
     if (!restricted && p.ctx && p.ctx.starter && pm && pm.proj >= 30) return null;
     return 'WAIT: return-from-absence/minutes restriction, first games back are not a pick (mechanical cut)';
