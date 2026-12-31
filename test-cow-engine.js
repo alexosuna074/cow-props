@@ -501,6 +501,16 @@ for (const lg of ['nba', 'nfl']) {
   ok('Dec29 fix: stated minutes restriction WAIT-cuts even a starter at 32 proj min',
     COW.evaluate(retR, 'over').gates.some(g => /return-from-absence/.test(g))
     && !COW.evaluate(retR, 'over').eligible);
+  /* Dec 30 miss fix: injury-tag-only reserve (Shamet calf) is WAIT */
+  const retTag = mk(); retTag.inj_notes = [retTag.player + ' (calf) is available Wednesday'];
+  retTag.ctx.starter = false; retTag.pm = {proj: 29.9, low: 24, high: 33, notes: []}; retTag.ctx.pm = retTag.pm;
+  ok('Dec30 fix: calf-tagged reserve available is WAIT cut even at 29.9 proj min',
+    COW.evaluate(retTag, 'over').gates.some(g => /return-from-absence/.test(g))
+    && !COW.evaluate(retTag, 'over').eligible);
+  const retTagStarter = mk(); retTagStarter.inj_notes = [retTagStarter.player + ' (ankle) is probable, will play'];
+  retTagStarter.ctx.starter = true; retTagStarter.pm = {proj: 32, low: 30, high: 34, notes: []}; retTagStarter.ctx.pm = retTagStarter.pm;
+  ok('Dec30 fix: injury-tagged confirmed starter 30+ not WAIT-cut',
+    !COW.evaluate(retTagStarter, 'over').gates.some(g => /return-from-absence/.test(g)));
 }
 /* ---- Parameters v2.2 Dec 27, 2026: rank display + RECHECK boundary ---- */
 {
