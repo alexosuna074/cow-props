@@ -147,7 +147,7 @@ check('easiest section (green) above hardest section (red)',
 check('columns: line O/U, hit probability, L10 dots, grade rank x/30, opp allows, trend',
   html.includes('Line · O/U') && html.includes('Hit probability') && html.includes('L10 over line') &&
   html.includes('Matchup grade') && html.includes('Opp allows') && html.includes('Trend L3') &&
-  html.includes('v4cs-dot') && /\/30 vs /.test(html));
+  html.includes('v4cs-dot') && /\/30 most allowed vs /.test(html));
 check('sort toggle + search filter present',
   html.includes('data-v4msort="easy"') && html.includes('data-v4msort="hard"') &&
   html.includes('data-v4msort="prob"') && html.includes('data-v4mq'));
@@ -164,7 +164,7 @@ if (D.lg.nfl && (D.lg.nfl.props || []).length) {
   vm.runInContext("S.lg='nfl';", sandbox);
   const nflHtml = M.html();
   check('nfl sheet renders with /32 ranks and stats-only label',
-    nflHtml.includes('Ranked on stats only — not Cow picks') && /\/32 vs /.test(nflHtml));
+    nflHtml.includes('Ranked on stats only — not Cow picks') && /\/32 most allowed vs /.test(nflHtml));
 }
 vm.runInContext("S.lg='ucl';", sandbox);
 check('ucl sheet is an honest empty state, still stats-only labelled',
