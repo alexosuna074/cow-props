@@ -266,7 +266,7 @@
       return '<span class="v4cs-pill mid" title="No defense-vs-position data on the board">—</span>' +
         '<span class="v4row-gsub">no DvP</span>';
     return '<span class="v4cs-pill ' + muTier(p) + '" title="Matchup grade: DvP rank percentile only">' +
-      muGrade(p) + '</span><span class="v4row-gsub">' + a.rank + '/' + a.n + ' vs ' + E(p.opp) + '</span>';
+      muGrade(p) + '</span><span class="v4row-gsub">' + (a.n + 1 - a.rank) + '/' + a.n + ' most allowed vs ' + E(p.opp) + '</span>';
   }
   function pickRow(p, i) {
     var m = (p.m || {})[p.side] || {};
@@ -381,7 +381,7 @@
         '</span></div>' +
       recordStrip() + tabs + pills + slideHtml(shown) + alerts + rows + watch + rejected + starters + more +
       '<p class="sub v4front-foot">Parameters v2.2 (Dec 27, 2026): Final % = 50% model + 50% market de-vig - 2.5pp, ' +
-      'min edge 5%, RECHECK >25pp props, v2.2 matchup rank 1-10 (1 = most allowed; table below still internal rank, 30 = softest), no filler. Grade pill = DvP rank only. ' +
+      'min edge 5%, RECHECK >25pp props, matchup rank 1-10 (1 = most allowed everywhere); priority = matchup 35 / role-usage 30 / injuries 20 / form 15 (Jan 1, 2027), no filler. Grade pill = DvP rank only. ' +
       'Singles and cards live in Cow Cards; every market is in Full board / Matchups.</p>';
   }
   if (typeof window !== 'undefined')
@@ -598,7 +598,7 @@
       '<td class="v4cs-probcell">' + muProbHtml(p) + '</td>' +
       '<td class="v4cs-l10">' + muDots(p) + '</td>' +
       '<td class="v4cs-grade"><span class="v4cs-pill ' + tier + '">' + muGrade(p) + '</span>' +
-        '<span class="v4cs-rank">' + a.rank + '/' + a.n + ' vs ' + E(p.opp) + '</span>' +
+        '<span class="v4cs-rank">rank ' + (a.n + 1 - a.rank) + '/' + a.n + ' most allowed vs ' + E(p.opp) + '</span>' +
         '<span class="v4cs-bar"><i class="' + tier + '" style="width:' +
           (q == null ? 0 : Math.round(q * 100)) + '%"></i></span></td>' +
       '<td class="v4cs-allow">' + (a.val != null
@@ -616,7 +616,7 @@
       '<div class="v4mu-note"><b>Ranked on stats only — not Cow picks.</b> ' +
       'Every market below is one table ranked by defense-vs-position allowed alone: how much ' +
       'the opponent allows this stat to this position. <b>Rank 30/30 is the softest (easiest) ' +
-      'defense, rank 1/30 the toughest</b> (32/32 and 1/32 in the NFL). No Cow score, side, ' +
+      'defense, rank 30/30 the toughest</b> (1 and 32/32 in the NFL). No Cow score, side, ' +
       'projection or verdict sets the rank, and nothing here is a recommendation. ' +
       '<b>Hit probability</b> is the model chance for each side (O = over, U = under) — extra info, not the ranking.</div>';
     if (S.lg === 'ucl' || !D.lg[S.lg]) {
