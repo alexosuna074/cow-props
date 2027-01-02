@@ -263,7 +263,7 @@ function viewDef() {
   const l = L(), teams = slateTeams(l), all = Object.keys(l.pos_grid || {}).sort();
   if (!S.team || !all.includes(S.team)) S.team = teams[0] || all[0];
   const t = S.team, mk = ['points', 'pra'];
-  return `<h1>Team defense</h1><div class="sub">How a team defends every position for every stat (30th = softest, best to attack) and, for NBA, every shot zone. Pick a team.</div>
+  return `<h1>Team defense</h1><div class="sub">How a team defends every position for every stat (rank 1 = most allowed, best to attack) and, for NBA, every shot zone. Pick a team.</div>
   <div class="tchips">${teams.map(x => `<button class="chip ${x === t ? 'on' : ''}" data-team="${esc(x)}">${esc(x)}</button>`).join('')}<select id="allteams" style="background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:6px 10px;color:var(--text)"><option value="">All teams…</option>${all.map(x => `<option value="${x}" ${x === t ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
   <div class="grid2"><div class="panel"><h2>${logo(t)}${esc(t)} vs positions</h2>${posGrid(t, null, null, S.lg)}</div>
   ${S.lg === 'nba' && (l.zones || {})[t] ? `<div class="panel"><h2>${esc(t)} shot-zone defense</h2>${shotMap(null, l.zones[t], t, 'team')}</div>` : ''}</div>`;
