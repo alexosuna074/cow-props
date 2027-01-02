@@ -37,9 +37,13 @@
      passes/fails counted from the Muse chips themselves). */
   /* History (h2h/similar) is pipeline-built from the 5-year dataset; carry
      it onto Muse props by player+stat+opponent so the panel survives sync. */
-  var hist = {};
+  var hist = {}, pipeCtx = {};
   (L.props || []).forEach(function (p) {
     if (p.h2h && p.h2h.games) hist[p.pid + '|' + p.stat + '|' + p.opp] = p;
+    /* Jan 1, 2027: the Muse snapshot strips usage/top-2/role fields the
+       pipeline computes, so the website engine ranked without usage or
+       teammate-status context. Carry them over by player+stat. */
+    if (p.ctx && (p.ctx.usg != null || p.ctx.top2)) pipeCtx[p.pid + '|' + p.stat] = p.ctx;
   });
   /* Standalone history file (5-year dataset) fills gaps when the pipeline
      data.js predates the history build. */
@@ -133,6 +137,9 @@
         p.starting = p.ctx.starter;
       }
     }
+    var pc = pipeCtx[p.pid + '|' + p.stat];
+    if (pc) ['usg', 'top2', 'role', 'ast_pct', 'min_l5', 'min_season', 'key_ret', 'debut', 'cold']
+      .forEach(function (k) { if (p.ctx[k] == null && pc[k] != null) p.ctx[k] = pc[k]; });
     var hp = hist[p.pid + '|' + p.stat + '|' + p.opp];
     if (hp) { p.h2h = hp.h2h; p.similar = hp.similar; p.ctx = p.ctx || {}; var coh = (hp.ctx && hp.ctx.cohort) || hp.cohort; if (coh) p.ctx.cohort = coh; }
     if (!p.h2h) p.h2h = {vals: []};
