@@ -101,7 +101,7 @@ function renderChrome() {
   const st = m[S.lg + '_stats_through'];
   const notif = window.Notification && location.protocol !== 'file:' ? (Notification.permission === 'granted' ? '<br>alerts on' : '<br><a href="#" data-alerts>Enable late-news alerts</a>') : '';
   const snapAge = m[S.lg + '_odds_snapshot'] ? (Date.now() - Date.parse(m[S.lg + '_odds_snapshot'])) / 60000 : null;
-  const stale = snapAge != null && snapAge > 90 ? `<br><b style="color:var(--amber)">Stale lines (${snapAge > 1440 ? Math.round(snapAge / 1440) + 'd' : Math.round(snapAge / 60) + 'h'} old): re-check your book before trusting any grade.</b>` : '';
+  const stale = snapAge != null && snapAge > 45 ? `<br><b style="color:var(--amber)">Stale lines (${snapAge > 1440 ? Math.round(snapAge / 1440) + 'd' : snapAge >= 120 ? Math.round(snapAge / 60) + 'h' : Math.round(snapAge) + ' min'} old) — not live, re-check your book before trusting any grade.</b>` : '';
   const up = S.lg === 'ucl' ? [] : upcomingGames(L());
   const slateStale = !up.length && (L().games || []).length ? '<br><b style="color:var(--amber)">Slate has already tipped — waiting on the next refresh for the upcoming slate.</b>' : '';
   if (S.lg === 'ucl') { $('#fresh').innerHTML = `UCL built <b>${esc(fmtET((window.UCL_DATA || {}).generated))}</b><br>Next matchday ${esc((window.UCL_DATA || {}).matchday || '–')}`; return; }
