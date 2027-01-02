@@ -176,7 +176,7 @@ function mk(over) {
   const q = JSON.parse(JSON.stringify(soloSrc)); seq++;
   q.id = 'syn-' + seq; q.pid = 'pid-' + seq; q.player = 'Syn Player ' + seq;
   q.game = 9000 + seq; q.start = '2026-12-18T00:00:00.000Z'; /* Dec 17 ET */
-  q.team = 'AAA'; q.opp = 'BBB'; q.home = true;
+  q.team = 'T' + seq; q.opp = 'BBB'; q.home = true; /* distinct teams: stat-pool rule blocks same-team pool pairs */
   return Object.assign(q, over || {});
 }
 function mkThrees(over) {
@@ -487,7 +487,7 @@ for (const lg of ['nba', 'nfl']) {
     COW.evaluate(ret, 'over').gates.some(g => /return-from-absence/.test(g))
     && !COW.evaluate(ret, 'over').eligible);
   const retFull = mk(); retFull.inj_notes = [retFull.player + ' returning from injury'];
-  retFull.ctx.starter = true; retFull.pm = {proj: 32, low: 30, high: 34, notes: []}; retFull.ctx.pm = retFull.pm;
+  retFull.ctx.starter = true; retFull.ctx.starter_confirmed = true; retFull.pm = {proj: 32, low: 30, high: 34, notes: []}; retFull.ctx.pm = retFull.pm;
   ok('Dec26 fix: confirmed starter 30+ proj min return not WAIT-cut',
     !COW.evaluate(retFull, 'over').gates.some(g => /return-from-absence/.test(g)));
   /* Dec 29 miss fix: second game back ramp + restriction beats starter exception */
@@ -508,7 +508,7 @@ for (const lg of ['nba', 'nfl']) {
     COW.evaluate(retTag, 'over').gates.some(g => /return-from-absence/.test(g))
     && !COW.evaluate(retTag, 'over').eligible);
   const retTagStarter = mk(); retTagStarter.inj_notes = [retTagStarter.player + ' (ankle) is probable, will play'];
-  retTagStarter.ctx.starter = true; retTagStarter.pm = {proj: 32, low: 30, high: 34, notes: []}; retTagStarter.ctx.pm = retTagStarter.pm;
+  retTagStarter.ctx.starter = true; retTagStarter.ctx.starter_confirmed = true; retTagStarter.pm = {proj: 32, low: 30, high: 34, notes: []}; retTagStarter.ctx.pm = retTagStarter.pm;
   ok('Dec30 fix: injury-tagged confirmed starter 30+ not WAIT-cut',
     !COW.evaluate(retTagStarter, 'over').gates.some(g => /return-from-absence/.test(g)));
 }
@@ -554,7 +554,7 @@ for (const lg of ['nba', 'nfl']) {
   const bEv = COW.evaluate(bestLeg(), 'over');
   ok('v2.3 best-available loosened: 6/10+median, rank13, bench25 flagged, strict-ineligible',
     bEv.v23.best_eligible === true && bEv.eligible === false && bEv.v23.flags.length >= 2);
-  const fake = (id, odds, score) => ({id: id, pid: id, player: id, game: id, stat: 'points',
+  const fake = (id, odds, score) => ({id: id, pid: id, player: id, game: id, team: 'T-' + id, stat: 'points',
     label: 'Points', side: 'over', line: 20.5, m: {over: {odds: odds}},
     cow: {score: score, gates: [], mechanical: [], fails: [], matchup: {pts: 0}}});
   const picked = COW.pickLegs([fake('a', -110, 90), fake('b', -115, 89), fake('c', -100, 88), fake('d', -125, 87), fake('e', -100, 86)], {max: 4});
@@ -604,6 +604,97 @@ for (const lg of Object.keys(D.lg)) {
     surfaces.every(p => p && p.side === 'over'));
   ok(lg + ': Dec29 every board prop displayed side is over (unders never shown)',
     L.props.every(p => p.side === 'over'));
+}
+/* ---- Jan 1, 2027 overhaul regressions (Alejandro: matchup/usage/
+   injuries priority, form secondary; app BA carried banned Derrick
+   White + first-game-back Tari Eason that night) ---- */
+{
+  /* White ban: injected at a great line, cannot enter any surface. */
+  const white = mk({player: 'Derrick White', stat: 'rebounds', label: 'Rebounds',
+    line: 4.5, proj: 6.5, vals: [6,5,7,6,5,6,7,5,6,6],
+    avg: {season: 5.8, l10: 5.9, l5: 6, l3: 6, median: 6}});
+  white.allowed = {rank: 28, n: 30, val: 8, lg: 6};
+  const others = [mk(), mk(), mk(), mk(), mk(), mk()];
+  const L = applySyn([white, ...others]);
+  const surfaces = [...pickProps(L), ...(L.cow_watch || []).map(w => L.props.find(p => p.id === w.id)),
+    ...[...(L.cow_cards.windows || []), L.cow_cards.best, L.cow_cards.best_available]
+      .filter(Boolean).flatMap(c => c.legs || [])];
+  ok('Jan1 White ban: gated, not best/fill eligible, on no surface',
+    white.cow.gates.includes('banned player') && !white.cow.v23.best_eligible
+    && !white.cow.v23.fill_eligible && !surfaces.some(x => x && x.player === 'Derrick White'));
+  for (const nm of ['Devin Booker','Kyle Kuzma','Onyeka Okongwu','Noah Clowney',
+      'Stephon Castle','Charles Bassey','Toumani Camara','Ayo Dosunmu','Derrick White']) {
+    const b = mk({player: nm}); const ev = COW.evaluate(b, 'over');
+    ok('Jan1 ban hard-enforced: ' + nm, ev.gates.includes('banned player')
+      && !ev.v23.best_eligible && !ev.v23.fill_eligible && !ev.eligible);
+  }
+  /* Eason return: bench, available after missing two, minutes-managed. */
+  const eason = mk({player: 'Tari Eason', stat: 'points', label: 'Points', line: 9.5, proj: 12,
+    vals: [12,11,13,10,12,11,13,12,10,11], avg: {season: 11.5, l10: 11.5, l5: 11.6, l3: 11, median: 11.5}});
+  eason.ctx.starter = false; eason.ctx.starter_share = 0.2;
+  eason.pm = {proj: 24, l10: 24, low: 18, high: 28, notes: []}; eason.ctx.pm = eason.pm;
+  eason.status = {s: 'Available', note: 'Eason (ankle) is available after missing the last two games; minutes will be managed.'};
+  const eEv = COW.evaluate(eason, 'over');
+  ok('Jan1 Eason return/minutes-managed: WAIT cut, not best/fill eligible',
+    eEv.gates.some(g => /WAIT:/.test(g)) && !eEv.v23.best_eligible && !eEv.v23.fill_eligible);
+  const eason2 = mk({player: 'Return Guy', stat: 'points', label: 'Points'});
+  eason2.ctx.games_back = 2; eason2.ctx.missed_games = 5;
+  ok('Jan1 structured second-game-back is WAIT',
+    COW.evaluate(eason2, 'over').gates.some(g => /WAIT:/.test(g)));
+  /* Form-only into elite matchup: 10/10 hot form still cut. */
+  const hot = mk({stat: 'points', label: 'Points', line: 15.5, proj: 22,
+    vals: [24,25,23,26,24,25,23,24,26,25], avg: {season: 24.5, l10: 24.5, l5: 24.6, l3: 25, median: 24.5}});
+  hot.allowed = {rank: 2, n: 30, val: 18, lg: 24};
+  const hotEv = COW.evaluate(hot, 'over');
+  ok('Jan1 hot L10 into elite DvP: mechanical cut, form cannot carry',
+    hotEv.gates.some(g => /elite positional/.test(g)) && !hotEv.v23.fill_eligible
+    && hotEv.priority_parts.matchup < 3 && hotEv.priority_parts.form <= 15);
+  /* Low-minutes hot form: bench 20 proj min cannot fill BA. */
+  const lowMin = mk({stat: 'points', label: 'Points', line: 10.5, proj: 14,
+    vals: [15,16,14,15,16,14,15,16,14,15], avg: {season: 15, l10: 15, l5: 15, l3: 15, median: 15}});
+  lowMin.ctx.starter = false; lowMin.ctx.starter_share = 0.1;
+  lowMin.pm = {proj: 20, l10: 20, low: 16, high: 24, notes: []}; lowMin.ctx.pm = lowMin.pm;
+  lowMin.allowed = {rank: 27, n: 30, val: 26, lg: 22};
+  const lmEv = COW.evaluate(lowMin, 'over');
+  ok('Jan1 low-minutes hot form: minutes cut, not fill eligible',
+    lmEv.gates.some(g => /minutes risk/.test(g)) && !lmEv.v23.fill_eligible
+    && lmEv.priority_parts.role < 10);
+  /* Priority ordering: soft matchup + starter usage beats hotter form
+     into a neutral matchup at equal line. */
+  const softRole = mk({stat: 'points', label: 'Points', line: 20.5, proj: 23,
+    vals: [22,21,23,20,22,21,23,22,20,21], avg: {season: 21.5, l10: 21.5, l5: 21.6, l3: 21, median: 21.5}});
+  softRole.allowed = {rank: 28, n: 30, val: 27, lg: 22}; softRole.ctx.usg = 28;
+  const hotNeutral = mk({stat: 'points', label: 'Points', line: 20.5, proj: 24,
+    vals: [26,25,27,24,26,25,27,26,24,25], avg: {season: 25.5, l10: 25.5, l5: 25.4, l3: 25, median: 25.5}});
+  hotNeutral.allowed = {rank: 15, n: 30, val: 22, lg: 22}; hotNeutral.ctx.usg = 16;
+  hotNeutral.ctx.starter = false; hotNeutral.pm = {proj: 26, l10: 26, low: 23, high: 29, notes: []};
+  hotNeutral.ctx.pm = hotNeutral.pm;
+  ok('Jan1 priority: matchup+role outweigh hotter form',
+    COW.evaluate(softRole, 'over').priority > COW.evaluate(hotNeutral, 'over').priority);
+  /* Same stat-pool teammates never share a card. */
+  const a1 = mk({stat: 'assists', label: 'Assists'}); a1.team = 'POOL';
+  const a2 = mk({stat: 'pa', label: 'Pts+Ast'}); a2.team = 'POOL';
+  const a3 = mk({}); const a4 = mk({});
+  const poolL = applySyn([a1, a2, a3, a4]);
+  const baLegs = (poolL.cow_cards.best_available.legs || []).map(l => l.player);
+  ok('Jan1 stat-pool: same-team assists + pts+ast never paired',
+    !(baLegs.includes(a1.player) && baLegs.includes(a2.player)));
+  /* Fill tightening: matchup rank 23 / form-dead legs cannot fill. */
+  const rank23 = mk({stat: 'points', label: 'Points', line: 15.5, proj: 17,
+    vals: [17,16,18,15,17,16,18,17,15,16], avg: {season: 16.5, l10: 16.5, l5: 16.4, l3: 16, median: 16.5}});
+  rank23.allowed = {rank: 8, n: 30, val: 20, lg: 22}; /* display rank 23 */
+  ok('Jan1 fill: matchup rank 23 cannot fill Best Available',
+    !COW.evaluate(rank23, 'over').v23.fill_eligible);
+  const formDead = mk({stat: 'points', label: 'Points', line: 20.5, proj: 21,
+    vals: [25,24,26,15,14,13,12,11,10,9], avg: {season: 15.9, l10: 15.9, l5: 11.8, l3: 10, median: 14.5}});
+  formDead.allowed = {rank: 26, n: 30, val: 26, lg: 22};
+  ok('Jan1 fill: L5 median far under line cannot fill',
+    !COW.evaluate(formDead, 'over').v23.fill_eligible);
+  /* Questionable in note text blocks even with a clean status code. */
+  const qNote = mk({}); qNote.status = {s: 'Day-To-Day', note: 'X (knee) is questionable for Saturday.'};
+  ok('Jan1 questionable note text is a hard block',
+    COW.evaluate(qNote, 'over').v23.fill_eligible === false
+    && COW.evaluate(qNote, 'over').v23.best_eligible === false);
 }
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
